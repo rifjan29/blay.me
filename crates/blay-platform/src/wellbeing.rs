@@ -25,9 +25,28 @@ pub fn platform_wellbeing_monitors() -> WellbeingMonitors {
     #[cfg(not(target_os = "linux"))]
     {
         WellbeingMonitors {
-            idle: Arc::new(unsupported::UnsupportedIdle),
+            idle: Arc::new(native_idle::NativeIdleMonitor),
             session: Arc::new(unsupported::UnsupportedSession),
             dnd: Arc::new(unsupported::UnsupportedDnd),
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+mod native_idle {
+    use blay_core::model::sensor::{SensorValue, UnavailabilityReason};
+    use blay_core::ports::IdleMonitor;
+
+    /// Native Windows (`GetLastInputInfo`) and macOS (`IOHIDSystem HIDIdleTime`)
+    /// idle monitor via `system-idle-time` without input hooks or subprocesses.
+    pub struct NativeIdleMonitor;
+
+    impl IdleMonitor for NativeIdleMonitor {
+        fn idle_seconds(&self) -> SensorValue<u64> {
+            match system_idle_time::get_idle_time() {
+                Ok(duration) => SensorValue::Available(duration.as_secs()),
+                Err(_) => SensorValue::Unavailable(UnavailabilityReason::ReadFailed),
+            }
         }
     }
 }

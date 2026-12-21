@@ -15,8 +15,8 @@ use blay_core::model::telemetry::{
 };
 use blay_core::ports::SystemProvider;
 use sysinfo::{
-    CpuRefreshKind, Disks, MemoryRefreshKind, Networks, ProcessRefreshKind, ProcessesToUpdate,
-    RefreshKind, System,
+    Components, CpuRefreshKind, Disks, MemoryRefreshKind, Networks, ProcessRefreshKind,
+    ProcessesToUpdate, RefreshKind, System,
 };
 
 const MIN_CPU_SAMPLE: Duration = Duration::from_millis(100);
@@ -34,6 +34,7 @@ pub struct SysinfoProbe {
     system: Mutex<System>,
     network: Mutex<NetworkState>,
     disks: Mutex<Disks>,
+    components: Mutex<Components>,
     cpu_primed: Mutex<bool>,
     processes_primed: Mutex<bool>,
 }
@@ -47,6 +48,7 @@ impl SysinfoProbe {
         );
         let networks = Networks::new_with_refreshed_list();
         let disks = Disks::new_with_refreshed_list();
+        let components = Components::new_with_refreshed_list();
         Self {
             system: Mutex::new(system),
             network: Mutex::new(NetworkState {
@@ -54,6 +56,7 @@ impl SysinfoProbe {
                 last_refresh: Instant::now(),
             }),
             disks: Mutex::new(disks),
+            components: Mutex::new(components),
             cpu_primed: Mutex::new(false),
             processes_primed: Mutex::new(false),
         }
@@ -301,6 +304,111 @@ impl SysinfoProbe {
         SensorValue::Available(processes)
     }
 
+    fn read_thermal(&self) -> ThermalReading {
+        let mut components = self
+            .components
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        components.refresh(true);
+        let mut hottest: Option<(String, f64)> = None;
+        let mut sensor_count: u32 = 0;
+
+        for component in components.list() {
+            let Some(temp) = component.temperature() else {
+                continue;
+            };
+            let celsius = f64::from(temp);
+            if !celsius.is_finite() || !(-40.0..=200.0).contains(&celsius) {
+                continue;
+            }
+            sensor_count = sensor_count.saturating_add(1);
+            let label = component.label().trim().to_owned();
+            let replace = hottest
+                .as_ref()
+                .is_none_or(|(_, current)| celsius > *current);
+            if replace {
+                hottest = Some((label, celsius));
+            }
+        }
+
+        match hottest {
+            Some((label, celsius)) => ThermalReading {
+                hottest_c: SensorValue::Available(celsius),
+                hottest_label: (!label.is_empty()).then_some(label),
+                fan_rpm: SensorValue::Unavailable(UnavailabilityReason::NotSupported),
+                sensor_count,
+            },
+            None => ThermalReading::all_unavailable(UnavailabilityReason::NotSupported),
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn read_battery(&self) -> BatteryReading {
+        use blay_core::model::telemetry::BatteryState;
+        use starship_battery::units::{power, ratio};
+        use starship_battery::{Manager, State};
+
+        let Ok(manager) = Manager::new() else {
+            return BatteryReading::all_unavailable(UnavailabilityReason::ReadFailed);
+        };
+        let Ok(mut batteries) = manager.batteries() else {
+            return BatteryReading::all_unavailable(UnavailabilityReason::ReadFailed);
+        };
+        let Some(first) = batteries.next() else {
+            return BatteryReading::all_unavailable(UnavailabilityReason::NoHardware);
+        };
+        let Ok(battery) = first else {
+            return BatteryReading::all_unavailable(UnavailabilityReason::ReadFailed);
+        };
+
+        let soc = f64::from(battery.state_of_charge().get::<ratio::percent>());
+        let percent = if soc.is_finite() {
+            SensorValue::Available(soc.clamp(0.0, 100.0))
+        } else {
+            SensorValue::Unavailable(UnavailabilityReason::ReadFailed)
+        };
+
+        let state = SensorValue::Available(match battery.state() {
+            State::Charging => BatteryState::Charging,
+            State::Discharging | State::Empty => BatteryState::Discharging,
+            State::Full => BatteryState::Full,
+            State::Paused => BatteryState::NotCharging,
+            State::Unknown => BatteryState::Unknown,
+        });
+
+        let soh = f64::from(battery.state_of_health().get::<ratio::percent>());
+        let health_pct = if soh.is_finite() && soh > 0.0 {
+            SensorValue::Available(soh.clamp(0.0, 100.0))
+        } else {
+            SensorValue::Unavailable(UnavailabilityReason::NotSupported)
+        };
+
+        let watts = f64::from(battery.energy_rate().get::<power::watt>());
+        let power_w = if watts.is_finite() && watts >= 0.0 {
+            SensorValue::Available(watts.abs())
+        } else {
+            SensorValue::Unavailable(UnavailabilityReason::NotSupported)
+        };
+
+        let cycle_count = match battery.cycle_count() {
+            Some(count) => SensorValue::Available(count),
+            None => SensorValue::Unavailable(UnavailabilityReason::NotSupported),
+        };
+
+        BatteryReading {
+            percent,
+            state,
+            health_pct,
+            power_w,
+            cycle_count,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn read_battery(&self) -> BatteryReading {
+        BatteryReading::all_unavailable(UnavailabilityReason::NotImplementedOnOs)
+    }
+
     fn read_system_info(&self) -> SystemInfo {
         let system = self.system();
         let cpus = system.cpus();
@@ -431,6 +539,22 @@ impl SystemProvider for SysinfoProbe {
         ];
         capabilities.push(Capability::available(CapabilityId::Network));
         capabilities.push(Capability::available(CapabilityId::Processes));
+        #[cfg(not(target_os = "linux"))]
+        {
+            let battery = self.read_battery();
+            let thermal = self.read_thermal();
+            capabilities.push(capability_for(CapabilityId::Battery, &battery.percent));
+            capabilities.push(capability_for(
+                CapabilityId::BatteryHealth,
+                &battery.health_pct,
+            ));
+            capabilities.push(capability_for(CapabilityId::Thermal, &thermal.hottest_c));
+            capabilities.push(capability_for(CapabilityId::Fan, &thermal.fan_rpm));
+            capabilities.push(Capability::unavailable(
+                CapabilityId::Gpu,
+                UnavailabilityReason::NotImplementedOnOs,
+            ));
+        }
         capabilities
     }
 
@@ -451,11 +575,11 @@ impl SystemProvider for SysinfoProbe {
     }
 
     fn battery(&self) -> BatteryReading {
-        BatteryReading::all_unavailable(UnavailabilityReason::NotImplementedOnOs)
+        self.read_battery()
     }
 
     fn thermal(&self) -> ThermalReading {
-        ThermalReading::all_unavailable(UnavailabilityReason::NotImplementedOnOs)
+        self.read_thermal()
     }
 
     fn gpu(&self) -> GpuReading {
