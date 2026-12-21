@@ -1,0 +1,44 @@
+[workspace]
+resolver = "2"
+members = [
+  "src-tauri",
+  "crates/blay-core",
+  "crates/blay-platform",
+  "crates/blay-storage",
+  "crates/blay-monitoring",
+  "crates/blay-wellbeing",
+  "crates/blay-recommendations",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+rusqlite = { version = "0.44", features = ["bundled", "backup"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
+tauri-runtime = "2.13"
+tauri-build = { version = "2.8" }
+tauri-plugin-autostart = "2.7"
+tauri-plugin-notification = "2.8"
+tauri-plugin-single-instance = "2.5"
+sysinfo = "0.33.1"
+x11rb = { version = "0.13.2", default-features = false, features = ["screensaver"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

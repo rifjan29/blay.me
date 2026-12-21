@@ -1,0 +1,15 @@
+[package]
+name = "blay-platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+blay-core = { path = "../blay-core" }
+sysinfo.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb.workspace = true
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }

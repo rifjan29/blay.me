@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "widget-capability",
+  "description": "Minimal capability for the future floating widget window. Drag/window permissions are added only if Phase 2 proves they are required.",
+  "windows": ["widget"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

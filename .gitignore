@@ -1,0 +1,26 @@
+# Dependencies / build output
+node_modules/
+dist/
+target/
+src-tauri/gen/
+
+# Local data (never commit databases or local logs)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+logs/
+
+# Test / tooling output
+coverage/
+.vitest/
+tests/benchmarks/raw/
+*.log
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp

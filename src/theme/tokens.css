@@ -1,0 +1,467 @@
+/*
+ * blay.me design tokens.
+ *
+ * This is the ONLY source file allowed to contain literal colour values.
+ * Components consume these custom properties through semantic classes or
+ * Tailwind arbitrary values. Selectors intentionally work on any element so
+ * Settings can render live theme previews without duplicating token data.
+ *
+ * Axes: color = dark | light | neon, surface = glass | flat | clay.
+ */
+
+:root {
+  color-scheme: dark light;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --duration-fast: 120ms;
+  --duration-base: 220ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --focus-ring: 0 0 0 2px var(--surface-base), 0 0 0 4px var(--accent);
+  /* 3D Mascot palette (ceramic white companion + dark glossy visor) */
+  --mascot-shell-hi: #FFFFFF;
+  --mascot-shell-mid: #EEF2F9;
+  --mascot-shell-lo: #CBD4E6;
+  --mascot-shell-rim: #A8B5CF;
+  --mascot-outline: #1D2230;
+  --mascot-visor-hi: #2E3548;
+  --mascot-visor-mid: #191D28;
+  --mascot-visor-lo: #0E1118;
+  --mascot-visor-sheen: rgba(255, 255, 255, 0.22);
+  --mascot-antenna: #1D2230;
+  --mascot-eye: #FFFFFF;
+  --mascot-blush: #FB8DA0;
+  --mascot-mouth: #F47280;
+  --mascot-heart: #FB5B74;
+  --mascot-sunglasses: #111520;
+  --mascot-sunglasses-shine: rgba(255, 255, 255, 0.32);
+  --mascot-spark: #FBBF24;
+  --mascot-zzz: #818CF8;
+  --mascot-alert-bg: #FBBF24;
+  --mascot-alert-ink: #1D2230;
+  --mascot-mug: #F8FAFC;
+  --mascot-coffee: #92400E;
+  --mascot-shadow: rgba(10, 14, 24, 0.34);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0.01ms;
+    --duration-base: 0.01ms;
+  }
+}
+
+[data-color="dark"][data-surface="glass"] {
+  color-scheme: dark;
+  --surface-base: #0B0E14;
+  --surface-window: rgba(16, 20, 29, 0.78);
+  --surface-sidebar: rgba(12, 16, 23, 0.62);
+  --surface-card: rgba(22, 28, 40, 0.58);
+  --surface-elevated: rgba(31, 39, 54, 0.72);
+  --surface-widget: rgba(14, 18, 27, 0.90);
+  --surface-track: rgba(255, 255, 255, 0.06);
+  --surface-tile: rgba(255, 255, 255, 0.038);
+  --surface-tile-hover: rgba(255, 255, 255, 0.075);
+  --surface-glass-sheen: rgba(255, 255, 255, 0.11);
+  --border-color: rgba(255, 255, 255, 0.08);
+  --border-strong-color: rgba(255, 255, 255, 0.15);
+  --border: 1px solid rgba(255, 255, 255, 0.08);
+  --border-strong: 1px solid rgba(255, 255, 255, 0.15);
+  --shadow-window: 0 28px 70px -16px rgba(0, 0, 0, 0.76), 0 1px 0 rgba(255, 255, 255, 0.08) inset;
+  --shadow-card: 0 8px 24px -10px rgba(0, 0, 0, 0.45);
+  --shadow-widget: 0 22px 48px -12px rgba(0, 0, 0, 0.78), 0 1px 0 rgba(255, 255, 255, 0.10) inset;
+  --shadow-button: none;
+  --shadow-track: none;
+  --radius-window: 14px;
+  --radius-card: 10px;
+  --radius-button: 8px;
+  --radius-badge: 6px;
+  --radius-widget: 18px;
+  --backdrop-filter: blur(20px) saturate(150%);
+  --accent: #10B981;
+  --accent-bright: #34D399;
+  --accent-text: #06281C;
+  --accent-soft: rgba(16, 185, 129, 0.14);
+  --accent-border: rgba(16, 185, 129, 0.34);
+  --secondary: #38BDF8;
+  --tertiary: #94A3B8;
+  --warn: #F59E0B;
+  --warn-soft: rgba(245, 158, 11, 0.14);
+  --danger: #F87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --text-primary: #F1F5F9;
+  --text-secondary: #9CA9BE;
+  --text-muted: #7C8BA1;
+  --text-inverse: #0B0E14;
+  --chart-glow: 0;
+  --wallpaper: radial-gradient(ellipse 80% 65% at 15% 20%, rgba(16, 185, 129, 0.16) 0%, transparent 55%), radial-gradient(ellipse 70% 60% at 85% 80%, rgba(56, 189, 248, 0.14) 0%, transparent 55%), linear-gradient(160deg, #131922 0%, #0B0E14 55%, #080A0F 100%);
+}
+
+[data-color="dark"][data-surface="flat"] {
+  color-scheme: dark;
+  --surface-base: #0E1117;
+  --surface-window: #12161E;
+  --surface-sidebar: #0E1117;
+  --surface-card: #171C26;
+  --surface-elevated: #1F2633;
+  --surface-widget: #12161E;
+  --surface-track: #222938;
+  --surface-tile: #171D28;
+  --surface-tile-hover: #212938;
+  --surface-glass-sheen: rgba(255, 255, 255, 0.04);
+  --border-color: #262F3F;
+  --border-strong-color: #384459;
+  --border: 1.5px solid #262F3F;
+  --border-strong: 1.5px solid #384459;
+  --shadow-window: none;
+  --shadow-card: none;
+  --shadow-widget: none;
+  --shadow-button: none;
+  --shadow-track: none;
+  --radius-window: 8px;
+  --radius-card: 6px;
+  --radius-button: 6px;
+  --radius-badge: 4px;
+  --radius-widget: 10px;
+  --backdrop-filter: none;
+  --accent: #10B981;
+  --accent-bright: #34D399;
+  --accent-text: #06281C;
+  --accent-soft: rgba(16, 185, 129, 0.14);
+  --accent-border: rgba(16, 185, 129, 0.34);
+  --secondary: #38BDF8;
+  --tertiary: #94A3B8;
+  --warn: #F59E0B;
+  --warn-soft: rgba(245, 158, 11, 0.14);
+  --danger: #F87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --text-primary: #F1F5F9;
+  --text-secondary: #94A3B8;
+  --text-muted: #7C8BA1;
+  --text-inverse: #0E1117;
+  --chart-glow: 0;
+  --wallpaper: radial-gradient(ellipse 80% 65% at 15% 20%, rgba(16, 185, 129, 0.16) 0%, transparent 55%), radial-gradient(ellipse 70% 60% at 85% 80%, rgba(56, 189, 248, 0.14) 0%, transparent 55%), linear-gradient(160deg, #131922 0%, #0E1117 55%, #090B10 100%);
+}
+
+[data-color="dark"][data-surface="clay"] {
+  color-scheme: dark;
+  --surface-base: #0E1117;
+  --surface-window: #1A1F2B;
+  --surface-sidebar: #161B26;
+  --surface-card: #202634;
+  --surface-elevated: #262E3F;
+  --surface-widget: #1E2432;
+  --surface-track: #131720;
+  --surface-tile: #181E2B;
+  --surface-tile-hover: #242C3D;
+  --surface-glass-sheen: rgba(255, 255, 255, 0.08);
+  --border-color: rgba(255, 255, 255, 0.06);
+  --border-strong-color: rgba(255, 255, 255, 0.11);
+  --border: 1px solid rgba(255, 255, 255, 0.06);
+  --border-strong: 1px solid rgba(255, 255, 255, 0.11);
+  --shadow-window: 16px 20px 42px rgba(0, 0, 0, 0.62), inset 2px 2px 5px rgba(255, 255, 255, 0.07), inset -4px -5px 10px rgba(0, 0, 0, 0.45);
+  --shadow-card: 8px 10px 20px rgba(0, 0, 0, 0.44), inset 2px 2px 4px rgba(255, 255, 255, 0.06), inset -3px -4px 8px rgba(0, 0, 0, 0.36);
+  --shadow-widget: 12px 16px 32px rgba(0, 0, 0, 0.58), inset 2px 2px 4px rgba(255, 255, 255, 0.08), inset -3px -4px 8px rgba(0, 0, 0, 0.42);
+  --shadow-button: 4px 5px 10px rgba(0, 0, 0, 0.38), inset 1px 1px 2px rgba(255, 255, 255, 0.12), inset -2px -2px 4px rgba(0, 0, 0, 0.25);
+  --shadow-track: inset 2px 2px 5px rgba(0, 0, 0, 0.55), inset -1px -1px 2px rgba(255, 255, 255, 0.05);
+  --radius-window: 14px;
+  --radius-card: 10px;
+  --radius-button: 8px;
+  --radius-badge: 6px;
+  --radius-widget: 16px;
+  --backdrop-filter: none;
+  --accent: #10B981;
+  --accent-bright: #34D399;
+  --accent-text: #06281C;
+  --accent-soft: rgba(16, 185, 129, 0.14);
+  --accent-border: rgba(16, 185, 129, 0.34);
+  --secondary: #38BDF8;
+  --tertiary: #94A3B8;
+  --warn: #F59E0B;
+  --warn-soft: rgba(245, 158, 11, 0.14);
+  --danger: #F87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --text-primary: #F1F5F9;
+  --text-secondary: #94A3B8;
+  --text-muted: #7C8BA1;
+  --text-inverse: #0E1117;
+  --chart-glow: 0;
+  --wallpaper: radial-gradient(ellipse 80% 65% at 15% 20%, rgba(16, 185, 129, 0.16) 0%, transparent 55%), radial-gradient(ellipse 70% 60% at 85% 80%, rgba(56, 189, 248, 0.14) 0%, transparent 55%), linear-gradient(160deg, #131922 0%, #0E1117 55%, #090B10 100%);
+}
+
+[data-color="light"][data-surface="glass"] {
+  color-scheme: light;
+  --surface-base: #F4F6F9;
+  --surface-window: rgba(255, 255, 255, 0.78);
+  --surface-sidebar: rgba(248, 250, 252, 0.64);
+  --surface-card: rgba(255, 255, 255, 0.68);
+  --surface-elevated: rgba(241, 245, 249, 0.84);
+  --surface-widget: rgba(250, 252, 255, 0.90);
+  --surface-track: rgba(15, 23, 42, 0.07);
+  --surface-tile: rgba(15, 23, 42, 0.038);
+  --surface-tile-hover: rgba(15, 23, 42, 0.07);
+  --surface-glass-sheen: rgba(255, 255, 255, 0.85);
+  --border-color: rgba(15, 23, 42, 0.09);
+  --border-strong-color: rgba(15, 23, 42, 0.16);
+  --border: 1px solid rgba(15, 23, 42, 0.09);
+  --border-strong: 1px solid rgba(15, 23, 42, 0.16);
+  --shadow-window: 0 24px 60px -18px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(255, 255, 255, 0.75) inset;
+  --shadow-card: 0 6px 20px -10px rgba(15, 23, 42, 0.08);
+  --shadow-widget: 0 18px 42px -10px rgba(15, 23, 42, 0.18), 0 1px 0 rgba(255, 255, 255, 0.85) inset;
+  --shadow-button: none;
+  --shadow-track: none;
+  --radius-window: 14px;
+  --radius-card: 10px;
+  --radius-button: 8px;
+  --radius-badge: 6px;
+  --radius-widget: 18px;
+  --backdrop-filter: blur(20px) saturate(150%);
+  --accent: #047857;
+  --accent-bright: #059669;
+  --accent-text: #FFFFFF;
+  --accent-soft: rgba(4, 120, 87, 0.10);
+  --accent-border: rgba(4, 120, 87, 0.28);
+  --secondary: #075985;
+  --tertiary: #475569;
+  --warn: #B45309;
+  --warn-soft: rgba(180, 83, 9, 0.12);
+  --danger: #B91C1C;
+  --danger-soft: rgba(185, 28, 28, 0.10);
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #57657A;
+  --text-inverse: #FFFFFF;
+  --chart-glow: 0;
+  --wallpaper: radial-gradient(ellipse 75% 65% at 18% 18%, rgba(16, 185, 129, 0.18) 0%, transparent 55%), radial-gradient(ellipse 70% 60% at 84% 78%, rgba(56, 189, 248, 0.18) 0%, transparent 55%), linear-gradient(155deg, #F4F7FA 0%, #E9EEF4 55%, #DFE6EE 100%);
+}
+
+[data-color="light"][data-surface="flat"] {
+  color-scheme: light;
+  --surface-base: #F4F6F9;
+  --surface-window: #FFFFFF;
+  --surface-sidebar: #F4F6F9;
+  --surface-card: #F8FAFC;
+  --surface-elevated: #EDF1F6;
+  --surface-widget: #FFFFFF;
+  --surface-track: #E2E8F0;
+  --surface-tile: #F5F8FB;
+  --surface-tile-hover: #E9EFF6;
+  --surface-glass-sheen: rgba(255, 255, 255, 0.9);
+  --border-color: #CBD5E1;
+  --border-strong-color: #94A3B8;
+  --border: 1.5px solid #CBD5E1;
+  --border-strong: 1.5px solid #94A3B8;
+  --shadow-window: none;
+  --shadow-card: none;
+  --shadow-widget: none;
+  --shadow-button: none;
+  --shadow-track: none;
+  --radius-window: 8px;
+  --radius-card: 6px;
+  --radius-button: 6px;
+  --radius-badge: 4px;
+  --radius-widget: 10px;
+  --backdrop-filter: none;
+  --accent: #047857;
+  --accent-bright: #059669;
+  --accent-text: #FFFFFF;
+  --accent-soft: rgba(4, 120, 87, 0.10);
+  --accent-border: rgba(4, 120, 87, 0.28);
+  --secondary: #075985;
+  --tertiary: #475569;
+  --warn: #B45309;
+  --warn-soft: rgba(180, 83, 9, 0.12);
+  --danger: #B91C1C;
+  --danger-soft: rgba(185, 28, 28, 0.10);
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #57657A;
+  --text-inverse: #FFFFFF;
+  --chart-glow: 0;
+  --wallpaper: radial-gradient(ellipse 75% 65% at 18% 18%, rgba(16, 185, 129, 0.18) 0%, transparent 55%), radial-gradient(ellipse 70% 60% at 84% 78%, rgba(56, 189, 248, 0.18) 0%, transparent 55%), linear-gradient(155deg, #F4F7FA 0%, #E9EEF4 55%, #DFE6EE 100%);
+}
+
+[data-color="light"][data-surface="clay"] {
+  color-scheme: light;
+  --surface-base: #F4F6F9;
+  --surface-window: #EFF3F8;
+  --surface-sidebar: #E8EDF4;
+  --surface-card: #F6F9FC;
+  --surface-elevated: #FFFFFF;
+  --surface-widget: #F4F7FB;
+  --surface-track: #DCE3EC;
+  --surface-tile: #EAF0F6;
+  --surface-tile-hover: #E1E8F1;
+  --surface-glass-sheen: rgba(255, 255, 255, 0.95);
+  --border-color: rgba(148, 163, 184, 0.28);
+  --border-strong-color: rgba(100, 116, 139, 0.36);
+  --border: 1px solid rgba(255, 255, 255, 0.85);
+  --border-strong: 1px solid rgba(255, 255, 255, 0.95);
+  --shadow-window: 14px 18px 36px rgba(148, 163, 184, 0.34), inset 3px 3px 6px rgba(255, 255, 255, 0.95), inset -4px -5px 10px rgba(148, 163, 184, 0.24);
+  --shadow-card: 7px 9px 18px rgba(148, 163, 184, 0.26), inset 2px 2px 5px rgba(255, 255, 255, 0.95), inset -3px -4px 8px rgba(148, 163, 184, 0.18);
+  --shadow-widget: 10px 14px 28px rgba(148, 163, 184, 0.32), inset 2px 2px 5px rgba(255, 255, 255, 0.95), inset -3px -4px 8px rgba(148, 163, 184, 0.22);
+  --shadow-button: 4px 5px 10px rgba(148, 163, 184, 0.28), inset 1px 1px 3px rgba(255, 255, 255, 0.9), inset -2px -2px 4px rgba(148, 163, 184, 0.2);
+  --shadow-track: inset 2px 2px 5px rgba(148, 163, 184, 0.38), inset -1px -1px 3px rgba(255, 255, 255, 0.85);
+  --radius-window: 14px;
+  --radius-card: 10px;
+  --radius-button: 8px;
+  --radius-badge: 6px;
+  --radius-widget: 16px;
+  --backdrop-filter: none;
+  --accent: #047857;
+  --accent-bright: #059669;
+  --accent-text: #FFFFFF;
+  --accent-soft: rgba(4, 120, 87, 0.10);
+  --accent-border: rgba(4, 120, 87, 0.28);
+  --secondary: #075985;
+  --tertiary: #475569;
+  --warn: #B45309;
+  --warn-soft: rgba(180, 83, 9, 0.12);
+  --danger: #B91C1C;
+  --danger-soft: rgba(185, 28, 28, 0.10);
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #57657A;
+  --text-inverse: #FFFFFF;
+  --chart-glow: 0;
+  --wallpaper: radial-gradient(ellipse 75% 65% at 18% 18%, rgba(16, 185, 129, 0.18) 0%, transparent 55%), radial-gradient(ellipse 70% 60% at 84% 78%, rgba(56, 189, 248, 0.18) 0%, transparent 55%), linear-gradient(155deg, #F4F7FA 0%, #E9EEF4 55%, #DFE6EE 100%);
+}
+
+[data-color="neon"][data-surface="glass"] {
+  color-scheme: dark;
+  --surface-base: #0A0B0F;
+  --surface-window: rgba(12, 14, 20, 0.78);
+  --surface-sidebar: rgba(9, 11, 16, 0.64);
+  --surface-card: rgba(18, 22, 32, 0.58);
+  --surface-elevated: rgba(26, 32, 46, 0.70);
+  --surface-widget: rgba(10, 12, 19, 0.90);
+  --surface-track: rgba(255, 255, 255, 0.06);
+  --surface-tile: rgba(0, 229, 255, 0.045);
+  --surface-tile-hover: rgba(0, 255, 136, 0.085);
+  --surface-glass-sheen: rgba(0, 229, 255, 0.18);
+  --border-color: rgba(0, 229, 255, 0.15);
+  --border-strong-color: rgba(0, 255, 136, 0.30);
+  --border: 1px solid rgba(0, 229, 255, 0.15);
+  --border-strong: 1px solid rgba(0, 255, 136, 0.30);
+  --shadow-window: 0 28px 70px -16px rgba(0, 0, 0, 0.85), 0 0 24px -8px rgba(0, 255, 136, 0.18);
+  --shadow-card: 0 8px 24px -10px rgba(0, 0, 0, 0.6);
+  --shadow-widget: 0 22px 48px -12px rgba(0, 0, 0, 0.88), 0 0 22px -6px rgba(0, 255, 136, 0.22), 0 1px 0 rgba(0, 229, 255, 0.18) inset;
+  --shadow-button: 0 0 12px rgba(0, 255, 136, 0.22);
+  --shadow-track: none;
+  --radius-window: 14px;
+  --radius-card: 10px;
+  --radius-button: 8px;
+  --radius-badge: 6px;
+  --radius-widget: 18px;
+  --backdrop-filter: blur(20px) saturate(150%);
+  --accent: #00FF88;
+  --accent-bright: #00FF88;
+  --accent-text: #0A0B0F;
+  --accent-soft: rgba(0, 255, 136, 0.11);
+  --accent-border: rgba(0, 255, 136, 0.38);
+  --secondary: #00E5FF;
+  --tertiary: #A855F7;
+  --warn: #FBBF24;
+  --warn-soft: rgba(251, 191, 36, 0.12);
+  --danger: #FF3B6B;
+  --danger-soft: rgba(255, 59, 107, 0.14);
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --text-muted: #7C8BA1;
+  --text-inverse: #0A0B0F;
+  --chart-glow: 1;
+  --wallpaper: radial-gradient(ellipse 65% 55% at 15% 18%, rgba(0, 255, 136, 0.12) 0%, transparent 55%), radial-gradient(ellipse 60% 50% at 85% 22%, rgba(0, 229, 255, 0.12) 0%, transparent 55%), radial-gradient(ellipse 55% 50% at 50% 90%, rgba(168, 85, 247, 0.12) 0%, transparent 55%), #0A0B0F;
+}
+
+[data-color="neon"][data-surface="flat"] {
+  color-scheme: dark;
+  --surface-base: #0A0B0F;
+  --surface-window: #0D0F15;
+  --surface-sidebar: #0A0B0F;
+  --surface-card: #12151E;
+  --surface-elevated: #181C28;
+  --surface-widget: #0D0F15;
+  --surface-track: #1E2434;
+  --surface-tile: #141824;
+  --surface-tile-hover: #1D2334;
+  --surface-glass-sheen: rgba(0, 229, 255, 0.10);
+  --border-color: #22283A;
+  --border-strong-color: #00E5FF;
+  --border: 1.5px solid #22283A;
+  --border-strong: 1.5px solid #00E5FF;
+  --shadow-window: none;
+  --shadow-card: none;
+  --shadow-widget: none;
+  --shadow-button: none;
+  --shadow-track: none;
+  --radius-window: 8px;
+  --radius-card: 6px;
+  --radius-button: 6px;
+  --radius-badge: 4px;
+  --radius-widget: 10px;
+  --backdrop-filter: none;
+  --accent: #00FF88;
+  --accent-bright: #00FF88;
+  --accent-text: #0A0B0F;
+  --accent-soft: rgba(0, 255, 136, 0.11);
+  --accent-border: rgba(0, 255, 136, 0.38);
+  --secondary: #00E5FF;
+  --tertiary: #A855F7;
+  --warn: #FBBF24;
+  --warn-soft: rgba(251, 191, 36, 0.12);
+  --danger: #FF3B6B;
+  --danger-soft: rgba(255, 59, 107, 0.14);
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --text-muted: #7C8BA1;
+  --text-inverse: #0A0B0F;
+  --chart-glow: 1;
+  --wallpaper: radial-gradient(ellipse 65% 55% at 15% 18%, rgba(0, 255, 136, 0.12) 0%, transparent 55%), radial-gradient(ellipse 60% 50% at 85% 22%, rgba(0, 229, 255, 0.12) 0%, transparent 55%), radial-gradient(ellipse 55% 50% at 50% 90%, rgba(168, 85, 247, 0.12) 0%, transparent 55%), #0A0B0F;
+}
+
+[data-color="neon"][data-surface="clay"] {
+  color-scheme: dark;
+  --surface-base: #0A0B0F;
+  --surface-window: #141722;
+  --surface-sidebar: #10131C;
+  --surface-card: #191D2B;
+  --surface-elevated: #202536;
+  --surface-widget: #161A26;
+  --surface-track: #0C0E14;
+  --surface-tile: #131722;
+  --surface-tile-hover: #1D2233;
+  --surface-glass-sheen: rgba(0, 255, 136, 0.12);
+  --border-color: rgba(0, 229, 255, 0.14);
+  --border-strong-color: rgba(0, 255, 136, 0.28);
+  --border: 1px solid rgba(0, 229, 255, 0.14);
+  --border-strong: 1px solid rgba(0, 255, 136, 0.28);
+  --shadow-window: 16px 20px 44px rgba(0, 0, 0, 0.78), inset 2px 2px 5px rgba(0, 229, 255, 0.12), inset -4px -5px 10px rgba(0, 0, 0, 0.62);
+  --shadow-card: 8px 10px 22px rgba(0, 0, 0, 0.62), inset 2px 2px 4px rgba(0, 255, 136, 0.09), inset -3px -4px 8px rgba(0, 0, 0, 0.5);
+  --shadow-widget: 12px 16px 34px rgba(0, 0, 0, 0.74), inset 2px 2px 4px rgba(0, 255, 136, 0.14), inset -3px -4px 8px rgba(0, 0, 0, 0.55);
+  --shadow-button: 4px 5px 12px rgba(0, 0, 0, 0.55), inset 1px 1px 2px rgba(0, 255, 136, 0.22), inset -2px -2px 4px rgba(0, 0, 0, 0.35);
+  --shadow-track: inset 2px 2px 6px rgba(0, 0, 0, 0.75), inset -1px -1px 2px rgba(0, 229, 255, 0.08);
+  --radius-window: 14px;
+  --radius-card: 10px;
+  --radius-button: 8px;
+  --radius-badge: 6px;
+  --radius-widget: 16px;
+  --backdrop-filter: none;
+  --accent: #00FF88;
+  --accent-bright: #00FF88;
+  --accent-text: #0A0B0F;
+  --accent-soft: rgba(0, 255, 136, 0.11);
+  --accent-border: rgba(0, 255, 136, 0.38);
+  --secondary: #00E5FF;
+  --tertiary: #A855F7;
+  --warn: #FBBF24;
+  --warn-soft: rgba(251, 191, 36, 0.12);
+  --danger: #FF3B6B;
+  --danger-soft: rgba(255, 59, 107, 0.14);
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --text-muted: #7C8BA1;
+  --text-inverse: #0A0B0F;
+  --chart-glow: 1;
+  --wallpaper: radial-gradient(ellipse 65% 55% at 15% 18%, rgba(0, 255, 136, 0.12) 0%, transparent 55%), radial-gradient(ellipse 60% 50% at 85% 22%, rgba(0, 229, 255, 0.12) 0%, transparent 55%), radial-gradient(ellipse 55% 50% at 50% 90%, rgba(168, 85, 247, 0.12) 0%, transparent 55%), #0A0B0F;
+}

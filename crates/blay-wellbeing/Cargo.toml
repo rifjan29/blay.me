@@ -1,0 +1,14 @@
+[package]
+name = "blay-wellbeing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+blay-core = { path = "../blay-core" }
+serde.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true
+
