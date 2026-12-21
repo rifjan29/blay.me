@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   1-command installer & uninstaller for blay.me on Windows 10/11.
 
@@ -26,7 +26,7 @@ function Write-Warn($msg) { Write-Host "[!] $msg" -ForegroundColor Yellow }
 
 if ($Uninstall) {
   Write-Step "Menghapus instalasi blay.me..."
-  Get-Process -Name "blay-me" -ErrorAction SilentlyContinue | Stop-Process -Force
+  Get-Process -Name "blay-me","blay-desktop" -ErrorAction SilentlyContinue | Stop-Process -Force
   Remove-Item -Path $StartMenu -Force -ErrorAction SilentlyContinue
   Remove-Item -Path $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
   Write-Step "Selesai! Binary & shortcut blay.me sudah dihapus."
@@ -79,7 +79,7 @@ try {
   Write-Step "Membangun binary release Rust (custom-protocol)..."
   cargo build --release --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
 
-  Get-Process -Name "blay-me" -ErrorAction SilentlyContinue | Stop-Process -Force
+  Get-Process -Name "blay-me","blay-desktop" -ErrorAction SilentlyContinue | Stop-Process -Force
   New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
   Copy-Item -Path (Join-Path $srcDir "target\release\blay-desktop.exe") -Destination $ExePath -Force
 

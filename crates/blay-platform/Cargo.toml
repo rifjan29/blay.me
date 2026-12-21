@@ -17,3 +17,6 @@ zbus = { version = "5.19", default-features = false, features = ["async-io", "bl
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 starship-battery = "0.12.0"
 system-idle-time = { version = "1.0.4", default-features = false }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+wmi = "0.18"

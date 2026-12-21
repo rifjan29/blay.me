@@ -11,7 +11,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 rust-version = "1.92"
 publish = false
@@ -33,7 +33,7 @@ tauri-build = { version = "2.8" }
 tauri-plugin-autostart = "2.7"
 tauri-plugin-notification = "2.8"
 tauri-plugin-single-instance = "2.5"
-sysinfo = "0.33.1"
+sysinfo = "0.38.4"
 x11rb = { version = "0.13.2", default-features = false, features = ["screensaver"] }
 
 [profile.release]

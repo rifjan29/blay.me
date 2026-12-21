@@ -48,7 +48,9 @@ impl SysinfoProbe {
         );
         let networks = Networks::new_with_refreshed_list();
         let disks = Disks::new_with_refreshed_list();
-        let components = Components::new_with_refreshed_list();
+        // Keep components lazy so first refresh happens on the monitoring worker
+        // thread instead of Tauri's main GUI thread (avoids Windows STA COM clashes).
+        let components = Components::new();
         Self {
             system: Mutex::new(system),
             network: Mutex::new(NetworkState {
@@ -304,7 +306,7 @@ impl SysinfoProbe {
         SensorValue::Available(processes)
     }
 
-    fn read_thermal(&self) -> ThermalReading {
+    fn read_sysinfo_thermal(&self) -> Option<(String, f64, u32)> {
         let mut components = self
             .components
             .lock()
@@ -318,7 +320,7 @@ impl SysinfoProbe {
                 continue;
             };
             let celsius = f64::from(temp);
-            if !celsius.is_finite() || !(-40.0..=200.0).contains(&celsius) {
+            if !valid_celsius(celsius) {
                 continue;
             }
             sensor_count = sensor_count.saturating_add(1);
@@ -331,14 +333,75 @@ impl SysinfoProbe {
             }
         }
 
-        match hottest {
-            Some((label, celsius)) => ThermalReading {
-                hottest_c: SensorValue::Available(celsius),
-                hottest_label: (!label.is_empty()).then_some(label),
-                fan_rpm: SensorValue::Unavailable(UnavailabilityReason::NotSupported),
-                sensor_count,
-            },
-            None => ThermalReading::all_unavailable(UnavailabilityReason::NotSupported),
+        hottest.map(|(label, celsius)| (label, celsius, sensor_count))
+    }
+
+    fn read_thermal(&self) -> ThermalReading {
+        #[cfg(target_os = "windows")]
+        {
+            // Layer 1 & 2: WebView2-safe WMI thermal zones (non-admin CIMV2
+            // PerfFormattedData first, then ROOT\WMI MSAcpi_ThermalZoneTemperature).
+            if let Some((label, celsius, sensor_count)) = windows_thermal::read_wmi_thermal() {
+                return ThermalReading {
+                    hottest_c: SensorValue::Available(celsius),
+                    hottest_label: (!label.is_empty()).then_some(label),
+                    fan_rpm: SensorValue::Unavailable(UnavailabilityReason::NotSupported),
+                    sensor_count,
+                };
+            }
+            if let Some((label, celsius, sensor_count)) = self.read_sysinfo_thermal() {
+                return ThermalReading {
+                    hottest_c: SensorValue::Available(celsius),
+                    hottest_label: (!label.is_empty()).then_some(label),
+                    fan_rpm: SensorValue::Unavailable(UnavailabilityReason::NotSupported),
+                    sensor_count,
+                };
+            }
+            // Layer 3: non-admin laptop battery temperature via IOCTL_BATTERY_QUERY_INFORMATION.
+            if let Some(celsius) = read_battery_temperature_c() {
+                return ThermalReading {
+                    hottest_c: SensorValue::Available(celsius),
+                    hottest_label: Some("Battery".to_owned()),
+                    fan_rpm: SensorValue::Unavailable(UnavailabilityReason::NotSupported),
+                    sensor_count: 1,
+                };
+            }
+            ThermalReading::all_unavailable(UnavailabilityReason::NotSupported)
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            if let Some((label, celsius, sensor_count)) = self.read_sysinfo_thermal() {
+                return ThermalReading {
+                    hottest_c: SensorValue::Available(celsius),
+                    hottest_label: (!label.is_empty()).then_some(label),
+                    fan_rpm: SensorValue::Unavailable(UnavailabilityReason::NotSupported),
+                    sensor_count,
+                };
+            }
+            // Fallback for sandboxed/VM MacBooks: IOKit IOPMPowerSource battery temperature.
+            if let Some(celsius) = read_battery_temperature_c() {
+                return ThermalReading {
+                    hottest_c: SensorValue::Available(celsius),
+                    hottest_label: Some("Battery".to_owned()),
+                    fan_rpm: SensorValue::Unavailable(UnavailabilityReason::NotSupported),
+                    sensor_count: 1,
+                };
+            }
+            ThermalReading::all_unavailable(UnavailabilityReason::NotSupported)
+        }
+
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        {
+            match self.read_sysinfo_thermal() {
+                Some((label, celsius, sensor_count)) => ThermalReading {
+                    hottest_c: SensorValue::Available(celsius),
+                    hottest_label: (!label.is_empty()).then_some(label),
+                    fan_rpm: SensorValue::Unavailable(UnavailabilityReason::NotSupported),
+                    sensor_count,
+                },
+                None => ThermalReading::all_unavailable(UnavailabilityReason::NotSupported),
+            }
         }
     }
 
@@ -351,14 +414,26 @@ impl SysinfoProbe {
         let Ok(manager) = Manager::new() else {
             return BatteryReading::all_unavailable(UnavailabilityReason::ReadFailed);
         };
-        let Ok(mut batteries) = manager.batteries() else {
+        let Ok(batteries) = manager.batteries() else {
             return BatteryReading::all_unavailable(UnavailabilityReason::ReadFailed);
         };
-        let Some(first) = batteries.next() else {
-            return BatteryReading::all_unavailable(UnavailabilityReason::NoHardware);
-        };
-        let Ok(battery) = first else {
-            return BatteryReading::all_unavailable(UnavailabilityReason::ReadFailed);
+
+        let mut saw_any = false;
+        let mut chosen = None;
+        for entry in batteries {
+            saw_any = true;
+            if let Ok(battery) = entry {
+                chosen = Some(battery);
+                break;
+            }
+        }
+        let Some(battery) = chosen else {
+            let reason = if saw_any {
+                UnavailabilityReason::ReadFailed
+            } else {
+                UnavailabilityReason::NoHardware
+            };
+            return BatteryReading::all_unavailable(reason);
         };
 
         let soc = f64::from(battery.state_of_charge().get::<ratio::percent>());
@@ -437,6 +512,167 @@ impl SysinfoProbe {
 impl Default for SysinfoProbe {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+fn valid_celsius(celsius: f64) -> bool {
+    celsius.is_finite() && (-40.0..=200.0).contains(&celsius)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn tenths_kelvin_to_celsius(raw: f64) -> Option<f64> {
+    if !raw.is_finite() || raw <= 0.0 {
+        return None;
+    }
+    let celsius = raw / 10.0 - 273.15;
+    (1.0..=150.0).contains(&celsius).then_some(celsius)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn kelvin_to_celsius(raw: f64) -> Option<f64> {
+    if !raw.is_finite() || raw <= 0.0 {
+        return None;
+    }
+    let celsius = raw - 273.15;
+    (1.0..=150.0).contains(&celsius).then_some(celsius)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn read_battery_temperature_c() -> Option<f64> {
+    use starship_battery::units::thermodynamic_temperature::degree_celsius;
+    use starship_battery::Manager;
+
+    let manager = Manager::new().ok()?;
+    let batteries = manager.batteries().ok()?;
+    for battery in batteries.flatten() {
+        if let Some(temp) = battery.temperature() {
+            let celsius = f64::from(temp.get::<degree_celsius>());
+            if valid_celsius(celsius) && celsius > 0.0 {
+                return Some(celsius);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+mod windows_thermal {
+    use std::collections::HashMap;
+    use wmi::{Variant, WMIConnection};
+
+    use super::{kelvin_to_celsius, tenths_kelvin_to_celsius};
+
+    fn get_ci<'a>(row: &'a HashMap<String, Variant>, key: &str) -> Option<&'a Variant> {
+        row.get(key).or_else(|| {
+            row.iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(key))
+                .map(|(_, v)| v)
+        })
+    }
+
+    fn variant_to_f64(value: &Variant) -> Option<f64> {
+        match value {
+            Variant::UI1(v) => Some(f64::from(*v)),
+            Variant::UI2(v) => Some(f64::from(*v)),
+            Variant::UI4(v) => Some(f64::from(*v)),
+            Variant::UI8(v) => Some(*v as f64),
+            Variant::I1(v) => Some(f64::from(*v)),
+            Variant::I2(v) => Some(f64::from(*v)),
+            Variant::I4(v) => Some(f64::from(*v)),
+            Variant::I8(v) => Some(*v as f64),
+            Variant::R4(v) => Some(f64::from(*v)),
+            Variant::R8(v) => Some(*v),
+            Variant::String(s) => s.trim().parse::<f64>().ok(),
+            _ => None,
+        }
+    }
+
+    fn variant_to_label(value: Option<&Variant>, fallback: &str) -> String {
+        match value {
+            Some(Variant::String(s)) if !s.trim().is_empty() => s.trim().to_owned(),
+            _ => fallback.to_owned(),
+        }
+    }
+
+    /// Reads Windows ACPI thermal zones inside an isolated worker thread so
+    /// COM MTA initialization never collides with WebView2's STA main thread.
+    pub fn read_wmi_thermal() -> Option<(String, f64, u32)> {
+        std::thread::spawn(read_wmi_thermal_inner)
+            .join()
+            .ok()
+            .flatten()
+    }
+
+    fn read_wmi_thermal_inner() -> Option<(String, f64, u32)> {
+        if let Some(found) = query_perf_thermal_zones() {
+            return Some(found);
+        }
+        query_acpi_thermal_zones()
+    }
+
+    fn query_perf_thermal_zones() -> Option<(String, f64, u32)> {
+        let con = WMIConnection::new().ok()?;
+        let rows: Vec<HashMap<String, Variant>> = con
+            .raw_query(
+                "SELECT Name, HighPrecisionTemperature, Temperature FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation",
+            )
+            .ok()?;
+
+        let mut hottest: Option<(String, f64)> = None;
+        let mut count: u32 = 0;
+
+        for row in rows {
+            let celsius = get_ci(&row, "HighPrecisionTemperature")
+                .and_then(variant_to_f64)
+                .and_then(tenths_kelvin_to_celsius)
+                .or_else(|| {
+                    get_ci(&row, "Temperature")
+                        .and_then(variant_to_f64)
+                        .and_then(kelvin_to_celsius)
+                });
+            let Some(celsius) = celsius else {
+                continue;
+            };
+            count = count.saturating_add(1);
+            let label = variant_to_label(get_ci(&row, "Name"), "Thermal Zone");
+            if hottest
+                .as_ref()
+                .is_none_or(|(_, current)| celsius > *current)
+            {
+                hottest = Some((label, celsius));
+            }
+        }
+
+        hottest.map(|(label, celsius)| (label, celsius, count))
+    }
+
+    fn query_acpi_thermal_zones() -> Option<(String, f64, u32)> {
+        let con = WMIConnection::with_namespace_path("ROOT\\WMI").ok()?;
+        let rows: Vec<HashMap<String, Variant>> = con
+            .raw_query("SELECT InstanceName, CurrentTemperature FROM MSAcpi_ThermalZoneTemperature")
+            .ok()?;
+
+        let mut hottest: Option<(String, f64)> = None;
+        let mut count: u32 = 0;
+
+        for row in rows {
+            let Some(celsius) = get_ci(&row, "CurrentTemperature")
+                .and_then(variant_to_f64)
+                .and_then(tenths_kelvin_to_celsius)
+            else {
+                continue;
+            };
+            count = count.saturating_add(1);
+            let label = variant_to_label(get_ci(&row, "InstanceName"), "ACPI Thermal");
+            if hottest
+                .as_ref()
+                .is_none_or(|(_, current)| celsius > *current)
+            {
+                hottest = Some((label, celsius));
+            }
+        }
+
+        hottest.map(|(label, celsius)| (label, celsius, count))
     }
 }
 
@@ -629,5 +865,18 @@ mod tests {
         }
         let processes = probe.processes(3);
         assert!(matches!(processes, SensorValue::Available(_)));
+    }
+
+    #[test]
+    fn kelvin_thermal_conversions_filter_placeholders_and_convert_accurately() {
+        assert_eq!(tenths_kelvin_to_celsius(0.0), None);
+        assert_eq!(tenths_kelvin_to_celsius(2732.0), None);
+        let temp = tenths_kelvin_to_celsius(3252.0).unwrap();
+        assert!((temp - 52.05).abs() < 0.01);
+
+        assert_eq!(kelvin_to_celsius(0.0), None);
+        assert_eq!(kelvin_to_celsius(273.0), None);
+        let k_temp = kelvin_to_celsius(321.0).unwrap();
+        assert!((k_temp - 47.85).abs() < 0.01);
     }
 }

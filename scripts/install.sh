@@ -69,6 +69,7 @@ trap cleanup EXIT
 if [ "$MODE" = "uninstall" ]; then
   info "Menghapus instalasi blay.me..."
   pkill -x "$BIN_NAME" 2>/dev/null || true
+  pkill -x "blay-desktop" 2>/dev/null || true
   rm -f "$INSTALL_BIN" "$DESKTOP_FILE"
   rm -f "${ICON_BASE}/32x32/apps/${APP_ID}.png" \
         "${ICON_BASE}/128x128/apps/${APP_ID}.png" \
@@ -150,6 +151,7 @@ try_prebuilt_macos() {
     mkdir -p "${HOME}/Applications"
     target_app="${HOME}/Applications/blay.me.app"
   fi
+  pkill -x "blay-desktop" 2>/dev/null || true
   rm -rf "$target_app"
   cp -R "$app_src" "$target_app"
   hdiutil detach "$mount_dir" -quiet 2>/dev/null || true
@@ -271,6 +273,7 @@ else
       mkdir -p "${HOME}/Applications"
       TARGET_APP="${HOME}/Applications/blay.me.app"
     fi
+    pkill -x "blay-desktop" 2>/dev/null || true
     rm -rf "$TARGET_APP"
     cp -R "$APP_BUNDLE" "$TARGET_APP"
     info "blay.me berhasil dipasang di ${TARGET_APP}!"
@@ -280,6 +283,7 @@ else
 
   cargo build --release --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
   pkill -x "$BIN_NAME" 2>/dev/null || true
+  pkill -x "blay-desktop" 2>/dev/null || true
   install -Dm755 "${SRC_DIR}/target/release/blay-desktop" "$INSTALL_BIN"
   install_linux_desktop_integration "$SRC_DIR"
   info "blay.me berhasil dibangun dan dipasang di ${INSTALL_BIN}!"

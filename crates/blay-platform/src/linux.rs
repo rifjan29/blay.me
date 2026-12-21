@@ -19,6 +19,7 @@ use crate::sysinfo_probe::SysinfoProbe;
 
 const POWER_SUPPLY: &str = "/sys/class/power_supply";
 const HWMON: &str = "/sys/class/hwmon";
+const THERMAL_ZONE: &str = "/sys/class/thermal";
 const DRM: &str = "/sys/class/drm";
 
 /// Linux implementation of `SystemProvider`.
@@ -186,8 +187,16 @@ fn battery_power_w(dir: &Path) -> SensorValue<f64> {
 }
 
 fn is_battery_directory(path: &Path) -> bool {
-    read_text(&path.join("type"))
+    let is_battery = read_text(&path.join("type"))
         .map(|kind| kind == "Battery")
+        .unwrap_or(false);
+    if !is_battery {
+        return false;
+    }
+    // Skip peripheral batteries (wireless mice, keyboards, styluses) that report
+    // `scope = Device` so a desktop PC or laptop always reports its system battery.
+    !read_text(&path.join("scope"))
+        .map(|scope| scope.eq_ignore_ascii_case("device"))
         .unwrap_or(false)
 }
 
@@ -251,9 +260,60 @@ fn sorted_subdirs(dir: &Path) -> Vec<PathBuf> {
     paths
 }
 
+fn read_thermal_zones(root: &Path) -> Option<(String, f64, u32)> {
+    let mut hottest: Option<(String, f64)> = None;
+    let mut sensor_count: u32 = 0;
+
+    for zone in sorted_subdirs(root) {
+        let is_zone = zone
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("thermal_zone"));
+        if !is_zone {
+            continue;
+        }
+        let Ok(text) = read_text(&zone.join("temp")) else {
+            continue;
+        };
+        let Ok(millidegrees) = text.parse::<f64>() else {
+            continue;
+        };
+        if !millidegrees.is_finite() || !(-40_000.0..=200_000.0).contains(&millidegrees) {
+            continue;
+        }
+        let celsius = millidegrees / 1000.0;
+        sensor_count = sensor_count.saturating_add(1);
+        let label = read_text(&zone.join("type"))
+            .ok()
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| {
+                zone.file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "thermal_zone".to_owned())
+            });
+        let replace = hottest
+            .as_ref()
+            .is_none_or(|(_, current)| celsius > *current);
+        if replace {
+            hottest = Some((label, celsius));
+        }
+    }
+
+    hottest.map(|(label, celsius)| (label, celsius, sensor_count))
+}
+
 fn read_thermal() -> ThermalReading {
-    if let Err(error) = fs::read_dir(HWMON) {
-        return ThermalReading::all_unavailable(directory_missing_reason(&error));
+    let hwmon_result = fs::read_dir(HWMON);
+    if let Err(error) = &hwmon_result {
+        if let Some((label, celsius, count)) = read_thermal_zones(Path::new(THERMAL_ZONE)) {
+            return ThermalReading {
+                hottest_c: SensorValue::Available(celsius),
+                hottest_label: Some(label),
+                fan_rpm: SensorValue::Unavailable(UnavailabilityReason::NoHardware),
+                sensor_count: count,
+            };
+        }
+        return ThermalReading::all_unavailable(directory_missing_reason(error));
     }
 
     let mut hottest: Option<(String, f64)> = None;
@@ -327,6 +387,13 @@ fn read_thermal() -> ThermalReading {
                     }
                 }
             }
+        }
+    }
+
+    if hottest.is_none() {
+        if let Some((label, celsius, count)) = read_thermal_zones(Path::new(THERMAL_ZONE)) {
+            hottest = Some((label, celsius));
+            sensor_count = sensor_count.saturating_add(count);
         }
     }
 
@@ -581,6 +648,48 @@ mod tests {
             battery_health(&empty_dir),
             SensorValue::Unavailable(UnavailabilityReason::NotSupported)
         );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn peripheral_device_batteries_are_ignored_in_favor_of_system_batteries() {
+        let base =
+            std::env::temp_dir().join(format!("blay-battery-scope-test-{}", std::process::id()));
+        let mouse = base.join("hidpp_battery_0");
+        let laptop = base.join("BAT0");
+        fs::create_dir_all(&mouse).unwrap();
+        fs::create_dir_all(&laptop).unwrap();
+
+        fs::write(mouse.join("type"), "Battery\n").unwrap();
+        fs::write(mouse.join("scope"), "Device\n").unwrap();
+        fs::write(laptop.join("type"), "Battery\n").unwrap();
+        fs::write(laptop.join("scope"), "System\n").unwrap();
+
+        assert!(!is_battery_directory(&mouse));
+        assert!(is_battery_directory(&laptop));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn thermal_zone_fallback_parses_millidegrees_and_labels() {
+        let base =
+            std::env::temp_dir().join(format!("blay-thermal-zone-test-{}", std::process::id()));
+        let zone0 = base.join("thermal_zone0");
+        let zone1 = base.join("thermal_zone1");
+        fs::create_dir_all(&zone0).unwrap();
+        fs::create_dir_all(&zone1).unwrap();
+
+        fs::write(zone0.join("type"), "acpitz\n").unwrap();
+        fs::write(zone0.join("temp"), "42500\n").unwrap();
+        fs::write(zone1.join("type"), "x86_pkg_temp\n").unwrap();
+        fs::write(zone1.join("temp"), "58200\n").unwrap();
+
+        let (label, celsius, count) = read_thermal_zones(&base).unwrap();
+        assert_eq!(label, "x86_pkg_temp");
+        assert!((celsius - 58.2).abs() < 0.01);
+        assert_eq!(count, 2);
 
         let _ = fs::remove_dir_all(&base);
     }
