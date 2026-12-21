@@ -84,6 +84,6 @@ jobs:
             - **Linux**: `.deb` (Ubuntu/Debian) atau `.AppImage` (universal)
 
             Lihat [README.md](https://github.com/rifjan29/blay.me#instalasi-super-mudah) untuk panduan cepat.
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

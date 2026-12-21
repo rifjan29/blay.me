@@ -11,6 +11,7 @@ set -euo pipefail
 REPO_OWNER="rifjan29"
 REPO_NAME="blay.me"
 REPO_HTTPS="https://github.com/${REPO_OWNER}/${REPO_NAME}.git"
+RAW_BASE="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main"
 APP_ID="me.blay.desktop"
 BIN_NAME="blay-me"
 INSTALL_BIN_DIR="${HOME}/.local/bin"
@@ -43,12 +44,27 @@ EOF
   esac
 done
 
-info() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
-warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*"; }
+# All log helpers write to stderr so helper functions never pollute stdout.
+info() { printf '\033[1;32m==>\033[0m %s\n' "$*" >&2; }
+warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*" >&2; }
 err()  { printf '\033[1;31m[x]\033[0m %s\n' "$*" >&2; }
 
 OS="$(uname -s)"
 ARCH="$(uname -m)"
+CLEANUP_DIRS=()
+MOUNTED_DMG=""
+
+cleanup() {
+  if [ -n "$MOUNTED_DMG" ]; then
+    hdiutil detach "$MOUNTED_DMG" -quiet 2>/dev/null || true
+  fi
+  for d in "${CLEANUP_DIRS[@]:-}"; do
+    if [ -n "$d" ] && [ -d "$d" ]; then
+      rm -rf "$d"
+    fi
+  done
+}
+trap cleanup EXIT
 
 if [ "$MODE" = "uninstall" ]; then
   info "Menghapus instalasi blay.me..."
@@ -73,40 +89,91 @@ if [ "$MODE" = "uninstall" ]; then
   exit 0
 fi
 
-# Try prebuilt AppImage on Linux x86_64 when running in default auto mode
+# Fetch latest published GitHub release JSON (returns 1 if none published yet)
+fetch_latest_release_json() {
+  command -v curl >/dev/null 2>&1 || return 1
+  curl -fsSL "https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest" 2>/dev/null
+}
+
+# Try prebuilt AppImage on Linux x86_64
 try_prebuilt_linux() {
   [ "$OS" = "Linux" ] || return 1
   [ "$ARCH" = "x86_64" ] || return 1
-  command -v curl >/dev/null 2>&1 || return 1
 
-  local api_url="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest"
   local release_json
-  release_json="$(curl -fsSL "$api_url" 2>/dev/null)" || return 1
+  release_json="$(fetch_latest_release_json)" || return 1
 
   local download_url
   download_url="$(printf '%s' "$release_json" | grep -oE 'https://github\.com/[^"]+\.AppImage' | head -n 1 || true)"
   [ -n "$download_url" ] || return 1
 
-  info "Menemukan rilis siap pakai: $download_url"
+  info "Menemukan rilis Linux siap pakai: $download_url"
   mkdir -p "$INSTALL_BIN_DIR"
   curl -fL "$download_url" -o "$INSTALL_BIN"
   chmod +x "$INSTALL_BIN"
   return 0
 }
 
+# Try prebuilt DMG on macOS (Apple Silicon arm64/aarch64 or Intel x86_64)
+try_prebuilt_macos() {
+  [ "$OS" = "Darwin" ] || return 1
+
+  local release_json
+  release_json="$(fetch_latest_release_json)" || return 1
+
+  local arch_pattern="x64"
+  if [ "$ARCH" = "arm64" ] || [ "$ARCH" = "aarch64" ]; then
+    arch_pattern="aarch64"
+  fi
+
+  local download_url
+  download_url="$(printf '%s' "$release_json" | grep -oE "https://github\\.com/[^\"]+${arch_pattern}[^\"]*\\.dmg" | head -n 1 || true)"
+  [ -n "$download_url" ] || return 1
+
+  info "Menemukan rilis macOS (${arch_pattern}) siap pakai: $download_url"
+  local tmp_dir
+  tmp_dir="$(mktemp -d)"
+  CLEANUP_DIRS+=("$tmp_dir")
+  local dmg_file="${tmp_dir}/blay.me.dmg"
+  local mount_dir="${tmp_dir}/mnt"
+  mkdir -p "$mount_dir"
+
+  curl -fL "$download_url" -o "$dmg_file"
+  hdiutil attach "$dmg_file" -mountpoint "$mount_dir" -nobrowse -quiet
+  MOUNTED_DMG="$mount_dir"
+
+  local app_src="${mount_dir}/blay.me.app"
+  [ -d "$app_src" ] || return 1
+
+  local target_app="/Applications/blay.me.app"
+  if [ ! -w "/Applications" ]; then
+    mkdir -p "${HOME}/Applications"
+    target_app="${HOME}/Applications/blay.me.app"
+  fi
+  rm -rf "$target_app"
+  cp -R "$app_src" "$target_app"
+  hdiutil detach "$mount_dir" -quiet 2>/dev/null || true
+  MOUNTED_DMG=""
+
+  info "blay.me berhasil dipasang di ${target_app}!"
+  echo "Buka dari Spotlight / Launchpad atau jalankan: open \"${target_app}\""
+  return 0
+}
+
 install_linux_desktop_integration() {
   local src_root="$1"
   mkdir -p "$DESKTOP_DIR"
-  if [ -d "$src_root/src-tauri/icons" ]; then
-    for pair in "32:32x32.png" "128:128x128.png" "256:128x128@2x.png"; do
-      local sz="${pair%%:*}"
-      local fname="${pair#*:}"
-      if [ -f "$src_root/src-tauri/icons/$fname" ]; then
-        install -Dm644 "$src_root/src-tauri/icons/$fname" \
-          "${ICON_BASE}/${sz}x${sz}/apps/${APP_ID}.png"
-      fi
-    done
-  fi
+  for pair in "32:32x32.png" "128:128x128.png" "256:128x128@2x.png"; do
+    local sz="${pair%%:*}"
+    local fname="${pair#*:}"
+    local dest="${ICON_BASE}/${sz}x${sz}/apps/${APP_ID}.png"
+    mkdir -p "$(dirname "$dest")"
+    if [ -n "$src_root" ] && [ -f "$src_root/src-tauri/icons/$fname" ]; then
+      install -Dm644 "$src_root/src-tauri/icons/$fname" "$dest"
+    elif command -v curl >/dev/null 2>&1; then
+      curl -fsSL "${RAW_BASE}/src-tauri/icons/${fname}" -o "$dest" 2>/dev/null || true
+    fi
+  done
 
   cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
@@ -142,6 +209,7 @@ EOF
 
 check_build_prereqs() {
   local missing=()
+  command -v git >/dev/null 2>&1 || missing+=("git")
   command -v node >/dev/null 2>&1 || missing+=("node (v22+)")
   command -v npm >/dev/null 2>&1 || missing+=("npm")
   command -v cargo >/dev/null 2>&1 || missing+=("rust/cargo (1.92+)")
@@ -155,29 +223,37 @@ check_build_prereqs() {
     if [ "$OS" = "Linux" ]; then
       echo "  - Library Tauri (Ubuntu/Debian):"
       echo "    sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libgtk-3-dev build-essential"
+    elif [ "$OS" = "Darwin" ]; then
+      echo "  - Xcode CLI:   xcode-select --install"
     fi
     exit 1
   fi
 }
 
-resolve_source_dir() {
+SRC_DIR=""
+prepare_source_dir() {
   if [ -f "./src-tauri/Cargo.toml" ] && [ -f "./package.json" ]; then
-    pwd
+    SRC_DIR="$(pwd)"
     return 0
   fi
   local tmp_dir
   tmp_dir="$(mktemp -d)"
+  CLEANUP_DIRS+=("$tmp_dir")
   info "Mengkloning ${REPO_HTTPS} ke folder sementara..."
-  git clone --depth 1 "$REPO_HTTPS" "$tmp_dir/blay.me"
-  echo "$tmp_dir/blay.me"
+  git clone --depth 1 "$REPO_HTTPS" "${tmp_dir}/blay.me"
+  SRC_DIR="${tmp_dir}/blay.me"
 }
 
-if [ "$MODE" = "auto" ] && try_prebuilt_linux; then
-  install_linux_desktop_integration "."
+if [ "$MODE" = "auto" ] && [ "$OS" = "Darwin" ] && try_prebuilt_macos; then
+  exit 0
+fi
+
+if [ "$MODE" = "auto" ] && [ "$OS" = "Linux" ] && try_prebuilt_linux; then
+  install_linux_desktop_integration ""
   info "blay.me berhasil dipasang di ${INSTALL_BIN}!"
 else
   check_build_prereqs
-  SRC_DIR="$(resolve_source_dir)"
+  prepare_source_dir
   info "Membangun blay.me (mode release produksi) di ${SRC_DIR}..."
   cd "$SRC_DIR"
 
