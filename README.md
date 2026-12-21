@@ -13,6 +13,7 @@
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19" />
     <img src="https://img.shields.io/badge/OS-Linux%20%7C%20Windows%20%7C%20macOS-10B981?style=flat-square" alt="Cross-Platform" />
     <img src="https://img.shields.io/badge/Privacy-100%25%20Local--First-059669?style=flat-square" alt="100% Local-First" />
+    <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" />
   </p>
 
   <p>
@@ -20,6 +21,7 @@
     <a href="#kenapa-blayme"><strong>Fitur Utama</strong></a> ·
     <a href="#cara-pakai-30-detik-paham"><strong>Cara Pakai</strong></a> ·
     <a href="#privasi--uninstall"><strong>Privasi & Uninstall</strong></a> ·
+    <a href="#kontribusi-open-source"><strong>Kontribusi</strong></a> ·
     <a href="#untuk-developer"><strong>Developer</strong></a>
   </p>
 </div>
@@ -248,3 +250,12 @@ blay.me/
 - Arsitektur & Kontrak: [`docs/02-architecture.md`](docs/02-architecture.md) · [`docs/adr/README.md`](docs/adr/README.md)
 - QA Manual & Benchmark: [`tests/manual/`](tests/manual/) · [`tests/benchmarks/measure-linux.sh`](tests/benchmarks/measure-linux.sh)
 - Lisensi Pihak Ketiga: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
+
+---
+
+## Kontribusi (Open Source)
+
+`blay.me` dirilis di bawah **[MIT License](LICENSE)** dan terbuka untuk siapa saja yang ingin ikut berkontribusi!
+
+- **Aturan penting**: Semua Pull Request (PR) dari kontributor **wajib ditujukan ke branch `develop`** (bukan langsung ke `main`).
+- Baca panduan lengkap di **[CONTRIBUTING.md](CONTRIBUTING.md)** dan **[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)** sebelum membuka PR.

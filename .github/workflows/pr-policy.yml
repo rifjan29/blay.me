@@ -1,0 +1,47 @@
+name: PR Policy
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  target-branch:
+    name: PR Target Branch Guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce develop-first PR flow
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [ "$BASE_REF" != "main" ]; then
+            echo "OK: PR menargetkan branch '$BASE_REF' (diizinkan)."
+            exit 0
+          fi
+
+          if [ "$HEAD_REPO" = "$BASE_REPO" ] && [[ "$HEAD_REF" == "develop" || "$HEAD_REF" == release/* || "$HEAD_REF" == hotfix/* ]]; then
+            echo "OK: PR rilis/hotfix internal dari '$HEAD_REF' ke 'main' diizinkan."
+            exit 0
+          fi
+
+          cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          ### Pull Request Tidak Boleh Langsung ke `main`
+
+          Terima kasih sudah berkontribusi di **blay.me**!
+          Untuk menjaga branch rilis `main` tetap stabil, semua Pull Request dari kontributor **wajib ditujukan ke branch `develop`**.
+
+          **Cara cepat mengganti target branch di halaman PR ini:**
+          1. Klik tombol **Edit** di samping judul PR.
+          2. Ubah dropdown **base: `main`** menjadi **`develop`**.
+          3. Klik **Change base** — check ini akan langsung berubah hijau.
+
+          Lihat [CONTRIBUTING.md](https://github.com/rifjan29/blay.me/blob/main/CONTRIBUTING.md) untuk panduan lengkap.
+          EOF
+
+          echo "::error::PR langsung ke branch 'main' ditolak (dari '${HEAD_REPO}:${HEAD_REF}'). Silakan ubah target base branch PR ke 'develop'."
+          exit 1

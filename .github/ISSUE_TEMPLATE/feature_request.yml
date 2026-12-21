@@ -1,0 +1,25 @@
+name: Usulan Fitur / Feature Request
+description: Usulkan ide fitur baru, perbaikan UX, atau dukungan sensor OS di blay.me.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Masalah atau Kebutuhan
+      description: Ceritakan situasi atau masalah yang ingin diselesaikan.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Solusi yang Diusulkan
+      description: Jelaskan bagaimana fitur ini seharusnya bekerja (tetap 100% lokal & ringan).
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Kontribusi
+      options:
+        - label: Saya tertarik membantu mengerjakan fitur ini lewat Pull Request ke branch `develop`

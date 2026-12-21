@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Panduan Kontribusi (CONTRIBUTING.md)
+    url: https://github.com/rifjan29/blay.me/blob/main/CONTRIBUTING.md
+    about: Baca alur kontribusi & aturan branch develop sebelum membuka PR.

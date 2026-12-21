@@ -1,0 +1,46 @@
+name: Laporan Bug / Bug Report
+description: Laporkan error, crash, tampilan terpotong, atau perilaku tidak sesuai di blay.me.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: Sistem Operasi
+      options:
+        - Linux (GNOME Wayland)
+        - Linux (X11 / KDE / XFCE / lainnya)
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Windows 10/11
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versi blay.me
+      placeholder: "Contoh: v0.1.1"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Apa yang terjadi?
+      description: Jelaskan bug yang dialami secara singkat dan jelas.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Cara mengulangi (Steps to Reproduce)
+      placeholder: |
+        1. Buka blay.me
+        2. Klik ...
+        3. Muncul error ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshot atau Log Error (opsional)
+      description: Lampirkan screenshot atau potongan log lokal (jangan sertakan data sensitif).
