@@ -490,4 +490,31 @@ describe("RelaxApp", () => {
     });
     expect(mocks.windowCommand).toHaveBeenCalledWith("close_relax");
   });
+
+  it("synthesizes audible lo-fi groove steps and cleanly halts on pause", async () => {
+    vi.useFakeTimers();
+    const active = activeWellbeing();
+    mocks.relaxSessionStart.mockResolvedValue(active);
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+
+    const view = renderRelax({ initialWellbeing: active });
+    await flushPromises();
+
+    // Default soundscape is Kord Lo-fi Hangat; pressing Play starts beat 1 immediately.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Putar suara" }));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: "Jeda suara" })).toBeInTheDocument();
+    expect(FakeAudioContext.instances).toHaveLength(1);
+
+    // Advance several 72 BPM steps to trigger Rhodes chords, drums, and melody notes.
+    act(() => {
+      vi.advanceTimersByTime(1_800);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Jeda suara" }));
+    expect(FakeAudioContext.instances[0].suspendedCalls).toBe(1);
+    view.unmount();
+  });
 });

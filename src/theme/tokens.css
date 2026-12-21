@@ -43,6 +43,32 @@
   --mascot-mug: #F8FAFC;
   --mascot-coffee: #92400E;
   --mascot-shadow: rgba(10, 14, 24, 0.34);
+  /* Relax Mode atmospheric smoked-glass tokens (contrast-safe over nature photos) */
+  --relax-backdrop: #070B11;
+  --relax-scrim-top: rgba(6, 10, 16, 0.48);
+  --relax-scrim-bottom: rgba(5, 9, 14, 0.74);
+  --relax-vignette: radial-gradient(
+    ellipse 74% 64% at 50% 48%,
+    rgba(6, 10, 16, 0.44) 0%,
+    rgba(6, 10, 16, 0.22) 56%,
+    rgba(4, 8, 13, 0.62) 100%
+  );
+  --relax-dock-bg: rgba(10, 15, 23, 0.56);
+  --relax-pill-bg: rgba(12, 18, 28, 0.46);
+  --relax-pill-hover: rgba(255, 255, 255, 0.14);
+  --relax-border: rgba(255, 255, 255, 0.15);
+  --relax-border-strong: rgba(255, 255, 255, 0.28);
+  --relax-sheen: rgba(255, 255, 255, 0.12);
+  --relax-ink: #F8FAFC;
+  --relax-ink-soft: rgba(241, 245, 249, 0.86);
+  --relax-ink-muted: rgba(226, 232, 240, 0.68);
+  --relax-track: rgba(255, 255, 255, 0.22);
+  --relax-active-bg: rgba(255, 255, 255, 0.20);
+  --relax-active-border: rgba(255, 255, 255, 0.40);
+  --relax-shadow: 0 22px 56px -18px rgba(0, 0, 0, 0.70), 0 1px 0 rgba(255, 255, 255, 0.12) inset;
+  --relax-text-shadow: 0 2px 16px rgba(0, 0, 0, 0.58);
+  --relax-timer-shadow: 0 8px 34px rgba(0, 0, 0, 0.54);
+  --relax-rain-streak: rgba(226, 238, 255, 0.26);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -39,8 +39,8 @@ import type {
   WellbeingStateDto,
   WidgetGeometryDto,
 } from "../lib/ipc/types";
-import { breakSourceLabel, formatCountdown } from "../lib/wellbeing";
 import { soundEffects } from "../lib/soundEffects";
+import { breakSourceLabel, formatCountdown } from "../lib/wellbeing";
 
 interface RelaxAppProps {
   initialGeometry: WidgetGeometryDto;
@@ -57,13 +57,15 @@ interface ActiveBreak {
 const TICK_MS = 250;
 /** A larger timer gap means the machine suspended or the window was frozen. */
 const SUSPEND_GAP_MS = 3_000;
+/** Gently fade top/bottom chrome after brief pointer stillness for zero distraction. */
+const CHROME_IDLE_MS = 4_500;
 
 const SCENE_ICONS: Record<SceneId, ReactNode> = {
-  forest: <TreePine aria-hidden="true" size={14} />,
-  mountain: <Mountain aria-hidden="true" size={14} />,
-  ocean: <Waves aria-hidden="true" size={14} />,
-  rain: <CloudRain aria-hidden="true" size={14} />,
-  lake: <Droplets aria-hidden="true" size={14} />,
+  forest: <TreePine aria-hidden="true" size={13} />,
+  mountain: <Mountain aria-hidden="true" size={13} />,
+  ocean: <Waves aria-hidden="true" size={13} />,
+  rain: <CloudRain aria-hidden="true" size={13} />,
+  lake: <Droplets aria-hidden="true" size={13} />,
 };
 
 const SOUND_ICONS: Record<SoundscapeId, ReactNode> = {
@@ -134,8 +136,9 @@ function usePrefersReducedMotion(): boolean {
 }
 
 /**
- * Fullscreen Relax Mode: procedural SVG scenes, opt-in Web Audio soundscapes,
- * and a timestamp-based break timer linked to the persisted break session.
+ * Fullscreen Relax Mode: atmospheric nature photography, opt-in Web Audio
+ * lo-fi & nature soundscapes, auto-dimming chrome, and a timestamp-based
+ * break timer linked to the persisted break session.
  */
 export function RelaxApp({
   initialGeometry,
@@ -148,6 +151,7 @@ export function RelaxApp({
   useEffect(() => {
     soundEffects.setLanguage(language);
   }, [language]);
+
   const { closeRelax, error: windowError } = useWindowManager(initialGeometry);
   const [wellbeing, setWellbeing] =
     useState<WellbeingStateDto>(initialWellbeing);
@@ -165,6 +169,7 @@ export function RelaxApp({
     clampVolume(settings.wellbeing.relaxVolume),
   );
   const [audioPlaying, setAudioPlaying] = useState(false);
+  const [chromeDimmed, setChromeDimmed] = useState(false);
 
   const documentHidden = useDocumentHidden();
   const reducedMotion = usePrefersReducedMotion();
@@ -176,12 +181,33 @@ export function RelaxApp({
   const finishedRef = useRef(false);
   const finishPromiseRef = useRef<Promise<void> | null>(null);
   const exitingRef = useRef(false);
+  const idleTimerRef = useRef<number | null>(null);
   const timerPaused =
     !finished && (wellbeing.state === "asleep" || documentHidden);
   const pausedRef = useRef(timerPaused);
 
   const breakDurationSeconds = settings.wellbeing.breakDurationMin * 60;
   const noSessionErrorText = r.noSessionError;
+
+  const bumpChromeActivity = useCallback(() => {
+    setChromeDimmed(false);
+    if (idleTimerRef.current !== null) {
+      window.clearTimeout(idleTimerRef.current);
+    }
+    idleTimerRef.current = window.setTimeout(() => {
+      if (mountedRef.current) setChromeDimmed(true);
+    }, CHROME_IDLE_MS);
+  }, []);
+
+  useEffect(() => {
+    bumpChromeActivity();
+    return () => {
+      if (idleTimerRef.current !== null) {
+        window.clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = null;
+      }
+    };
+  }, [bumpChromeActivity]);
 
   // Ensure a persisted break session exists for this Relax window.
   useEffect(() => {
@@ -257,6 +283,7 @@ export function RelaxApp({
     if (finishPromiseRef.current) return finishPromiseRef.current;
     finishedRef.current = true;
     setFinished(true);
+    setChromeDimmed(false);
     const operation = (async () => {
       try {
         const next = await relaxSessionFinish({ reason: "timer_finished" });
@@ -300,16 +327,21 @@ export function RelaxApp({
     }
   }, [timerPaused]);
 
-  const handleVolumeChange = useCallback((percent: number) => {
-    const next = clampVolume(percent / 100);
-    setVolume(next);
-    engineRef.current?.setVolume(next);
-    void relaxSetVolume(next).catch((cause) => {
-      if (mountedRef.current) setError(errorMessage(cause));
-    });
-  }, []);
+  const handleVolumeChange = useCallback(
+    (percent: number) => {
+      bumpChromeActivity();
+      const next = clampVolume(percent / 100);
+      setVolume(next);
+      engineRef.current?.setVolume(next);
+      void relaxSetVolume(next).catch((cause) => {
+        if (mountedRef.current) setError(errorMessage(cause));
+      });
+    },
+    [bumpChromeActivity],
+  );
 
   const chooseSoundscape = (next: SoundscapeId) => {
+    bumpChromeActivity();
     setSoundscape(next);
     const engine = engineRef.current;
     if (!engine) return;
@@ -322,6 +354,7 @@ export function RelaxApp({
   };
 
   const toggleAudio = async () => {
+    bumpChromeActivity();
     if (audioPlaying) {
       engineRef.current?.pause();
       setAudioPlaying(false);
@@ -349,6 +382,7 @@ export function RelaxApp({
   };
 
   const handleResetTimer = useCallback(() => {
+    bumpChromeActivity();
     if (!session) return;
     const resetMs = session.plannedSeconds * 1000;
     if (finishedRef.current) {
@@ -379,7 +413,7 @@ export function RelaxApp({
     remainingRef.current = resetMs;
     lastWallRef.current = Date.now();
     setRemainingMs(resetMs);
-  }, [session]);
+  }, [bumpChromeActivity, session]);
 
   const handleExit = useCallback(async () => {
     if (exitingRef.current) return;
@@ -408,13 +442,14 @@ export function RelaxApp({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      bumpChromeActivity();
       if (event.key !== "Escape") return;
       event.preventDefault();
       void handleExit();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleExit]);
+  }, [bumpChromeActivity, handleExit]);
 
   const totalMs = (session?.plannedSeconds ?? 300) * 1000;
   const displayMs =
@@ -436,45 +471,74 @@ export function RelaxApp({
     ? breakSourceLabel(session.source, language)
     : breakSourceLabel("manual", language);
   const combinedError = error ?? windowError;
+  const chromeFadeClass =
+    chromeDimmed && !finished && !combinedError
+      ? "opacity-20 hover:opacity-100 focus-within:opacity-100"
+      : "opacity-100";
 
   return (
     <main
       aria-label={r.eyebrow}
       data-relax-paused={timerPaused ? "true" : "false"}
       data-relax-motion={motionEnabled ? "on" : "off"}
-      className="relative h-screen w-screen overflow-hidden bg-[var(--surface-base)] text-[var(--text-primary)]"
+      onPointerMove={bumpChromeActivity}
+      onPointerDown={bumpChromeActivity}
+      className="relative h-screen w-screen overflow-hidden bg-[var(--relax-backdrop)] text-[var(--relax-ink)]"
     >
       <div className="absolute inset-0">
         <RelaxScene scene={scene} />
       </div>
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[var(--surface-base)] via-transparent to-[var(--surface-base)] opacity-70"
+        style={{ background: "var(--relax-vignette)" }}
+        className="pointer-events-none absolute inset-0"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[var(--relax-scrim-top)] via-transparent to-[var(--relax-scrim-bottom)]"
       />
 
-      <div className="relative z-10 flex h-full flex-col justify-between gap-4 p-4 sm:p-6">
-        <header className="flex flex-wrap items-start justify-between gap-3">
-          <div className="blay-card px-3.5 py-2.5">
-            <div className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--accent)]">
-              <Sparkles aria-hidden="true" size={12} />
+      <div className="relative z-10 flex h-full flex-col justify-between gap-4 px-5 py-5 sm:px-8 sm:py-6">
+        <header
+          className={[
+            "flex flex-wrap items-center justify-between gap-3 transition-opacity duration-700",
+            chromeFadeClass,
+          ].join(" ")}
+        >
+          <div className="relax-text-glow">
+            <div className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--relax-ink-muted)]">
+              <Sparkles aria-hidden="true" size={11} />
               {r.eyebrow}
             </div>
-            <h1 className="mt-0.5 text-[15px] font-bold tracking-tight text-[var(--text-primary)]">
-              {r.heading}
-            </h1>
-            <p className="text-[11px] text-[var(--text-muted)]">{sourceLabel}</p>
+            <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <h1 className="text-[15px] font-semibold tracking-tight text-[var(--relax-ink)]">
+                {r.heading}
+              </h1>
+              <span
+                aria-hidden="true"
+                className="text-[11px] text-[var(--relax-ink-muted)]"
+              >
+                ·
+              </span>
+              <p className="text-[11px] text-[var(--relax-ink-muted)]">
+                {sourceLabel}
+              </p>
+            </div>
           </div>
+
           <div className="flex items-center gap-2">
-            <span className="hidden items-center gap-1.5 rounded-[var(--radius-badge)] border border-[var(--border-strong-color)] bg-[var(--surface-window)] px-2.5 py-1 text-[10px] font-semibold text-[var(--text-secondary)] sm:inline-flex">
-              <kbd className="blay-kbd">Esc</kbd>
+            <span className="relax-pill hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-medium text-[var(--relax-ink-muted)] sm:inline-flex">
+              <kbd className="font-mono text-[10px] font-semibold text-[var(--relax-ink)]">
+                Esc
+              </kbd>
               {r.escHint}
             </span>
             <button
               type="button"
               onClick={() => void handleExit()}
-              className="blay-button blay-button-primary"
+              className="relax-pill inline-flex min-h-8 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold text-[var(--relax-ink)]"
             >
-              <ArrowLeft aria-hidden="true" size={14} />
+              <ArrowLeft aria-hidden="true" size={13} />
               {finished ? r.returnDesktop : r.exitRelax}
             </button>
           </div>
@@ -483,7 +547,7 @@ export function RelaxApp({
         {combinedError ? (
           <div
             role="alert"
-            className="pointer-events-auto mx-auto flex w-full max-w-xl items-start justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--danger)] bg-[var(--danger-soft)] px-3 py-2 text-[12px] text-[var(--text-primary)]"
+            className="relax-dock pointer-events-auto mx-auto flex w-full max-w-lg items-start justify-between gap-3 rounded-2xl border-[var(--danger)] px-4 py-2.5 text-[12px] text-[var(--relax-ink)]"
           >
             <span>{combinedError}</span>
             <button
@@ -501,25 +565,27 @@ export function RelaxApp({
           {session ? (
             <section
               aria-labelledby="relax-timer-heading"
-              className="blay-card pointer-events-auto w-[min(92vw,24rem)] p-6 text-center"
+              className="pointer-events-auto flex w-[min(92vw,30rem)] flex-col items-center text-center"
             >
-              <div className="mb-2 flex justify-center">
+              <div className="mb-3 flex justify-center drop-shadow-lg">
                 <BlayMascot3D
-                  size={66}
+                  size={60}
                   mood={finished ? "chill" : "sleeping"}
                   interactive
                   label={messages.widget.mascotAria}
                   title={messages.widget.mascotHint}
                   onPoke={(reaction) => {
+                    bumpChromeActivity();
                     soundEffects.play(reaction);
                   }}
                 />
               </div>
-              <div className="inline-flex items-center gap-1.5 rounded-[var(--radius-badge)] bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent)]">
+
+              <div className="relax-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium text-[var(--relax-ink-soft)]">
                 {finished ? (
-                  <Check aria-hidden="true" size={13} />
+                  <Check aria-hidden="true" size={12} />
                 ) : (
-                  <Coffee aria-hidden="true" size={13} />
+                  <Coffee aria-hidden="true" size={12} />
                 )}
                 {finished
                   ? r.statusComplete
@@ -527,9 +593,32 @@ export function RelaxApp({
                     ? r.statusPaused
                     : r.statusInProgress}
               </div>
+
+              <div
+                role="timer"
+                aria-label={r.eyebrow}
+                className="relax-timer-glow mt-4 text-[68px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-[var(--relax-ink)] sm:text-[84px]"
+              >
+                {formatCountdown(finished ? 0 : displaySeconds)}
+              </div>
+
+              <div
+                role="progressbar"
+                aria-label={r.statusInProgress}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={finished ? 100 : progressPercent}
+                className="mt-5 h-[3px] w-full max-w-[16rem] overflow-hidden rounded-full bg-[var(--relax-track)]"
+              >
+                <div
+                  className="h-full rounded-full bg-[var(--relax-ink)] transition-[width] duration-300"
+                  style={{ width: `${finished ? 100 : progressPercent}%` }}
+                />
+              </div>
+
               <h2
                 id="relax-timer-heading"
-                className="mt-3 text-lg font-bold tracking-tight text-[var(--text-primary)]"
+                className="relax-text-glow mt-4 text-[16px] font-semibold tracking-tight text-[var(--relax-ink)]"
               >
                 {finished
                   ? r.titleComplete
@@ -537,38 +626,25 @@ export function RelaxApp({
                     ? r.titlePaused
                     : r.titleInProgress}
               </h2>
-              <div
-                role="timer"
-                aria-label={r.eyebrow}
-                className="mt-4 text-[56px] font-bold leading-none tracking-tight tabular-nums text-[var(--text-primary)]"
-              >
-                {formatCountdown(finished ? 0 : displaySeconds)}
-              </div>
-              <div
-                role="progressbar"
-                aria-label={r.statusInProgress}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={finished ? 100 : progressPercent}
-                className="mt-4 h-2 w-full overflow-hidden rounded-[var(--radius-badge)] bg-[var(--surface-track)]"
-              >
-                <div
-                  className="h-full rounded-[var(--radius-badge)] bg-[var(--accent)] transition-[width] duration-300"
-                  style={{ width: `${finished ? 100 : progressPercent}%` }}
-                />
-              </div>
-              <p className="mt-3 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+
+              <p className="relax-text-glow mt-1.5 max-w-md text-[12px] leading-relaxed text-[var(--relax-ink-soft)]">
                 {finished
                   ? r.bodyComplete
                   : timerPaused
                     ? r.bodyPaused
                     : r.bodyInProgress}
               </p>
-              <div className="mt-4 flex justify-center">
+
+              <div
+                className={[
+                  "mt-5 transition-opacity duration-700",
+                  chromeFadeClass,
+                ].join(" ")}
+              >
                 <button
                   type="button"
                   onClick={handleResetTimer}
-                  className="blay-button min-h-8 px-3 text-[11px]"
+                  className="relax-pill inline-flex min-h-8 items-center gap-1.5 rounded-full px-3.5 text-[11px] font-medium text-[var(--relax-ink-soft)]"
                 >
                   <RotateCcw aria-hidden="true" size={12} />
                   {r.resetTimer}
@@ -578,96 +654,108 @@ export function RelaxApp({
           ) : (
             <section
               role="status"
-              className="blay-card flex items-center gap-3 px-4 py-3 text-[12px] text-[var(--text-secondary)]"
+              className="relax-dock flex items-center gap-2.5 rounded-full px-4 py-2.5 text-[12px] text-[var(--relax-ink-soft)]"
             >
               <LoaderCircle
                 aria-hidden="true"
                 size={15}
-                className="animate-spin text-[var(--accent)]"
+                className="animate-spin text-[var(--relax-ink)]"
               />
               {r.preparing}
             </section>
           )}
         </div>
 
-        <div className="pointer-events-auto flex justify-center">
+        <div
+          className={[
+            "pointer-events-auto flex justify-center transition-opacity duration-700",
+            chromeFadeClass,
+          ].join(" ")}
+        >
           <section
             aria-label={r.sceneLabel}
-            className="blay-card w-full max-w-4xl p-3.5"
+            className="relax-dock w-full max-w-[56rem] rounded-2xl px-3.5 py-2.5"
           >
-            <div className="grid gap-3 lg:grid-cols-2">
-              <div>
-                <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
-                  {r.sceneLabel}
-                </div>
-                <div
-                  role="group"
-                  aria-label={r.sceneLabel}
-                  className="mt-1.5 flex flex-wrap gap-1.5"
-                >
-                  {SCENES.map((item) => {
-                    const copy = r.scenes[item.id];
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        aria-pressed={scene === item.id}
-                        title={copy.description}
-                        onClick={() => setScene(item.id)}
-                        className={[
-                          "inline-flex min-h-8 items-center gap-1.5 rounded-[var(--radius-button)] border px-2.5 text-[11px] font-semibold",
-                          scene === item.id
-                            ? "border-[var(--accent-border)] bg-[var(--accent)] text-[var(--accent-text)]"
-                            : "border-[var(--border-strong-color)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]",
-                        ].join(" ")}
-                      >
-                        {SCENE_ICONS[item.id]}
-                        {copy.label}
-                      </button>
-                    );
-                  })}
-                </div>
+            <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+              <div
+                role="group"
+                aria-label={r.sceneLabel}
+                className="flex flex-wrap items-center gap-1"
+              >
+                {SCENES.map((item) => {
+                  const copy = r.scenes[item.id];
+                  const active = scene === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={active}
+                      title={copy.description}
+                      onClick={() => {
+                        bumpChromeActivity();
+                        setScene(item.id);
+                      }}
+                      className={[
+                        "inline-flex min-h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium transition",
+                        active
+                          ? "relax-pill-active"
+                          : "border-transparent text-[var(--relax-ink-muted)] hover:bg-[var(--relax-pill-hover)] hover:text-[var(--relax-ink)]",
+                      ].join(" ")}
+                    >
+                      {SCENE_ICONS[item.id]}
+                      {copy.label}
+                    </button>
+                  );
+                })}
               </div>
 
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
-                    {r.soundscapeLabel}
-                  </div>
-                  <button
-                    type="button"
-                    aria-label={audioPlaying ? r.pauseSound : r.playSound}
-                    aria-pressed={audioPlaying}
-                    onClick={() => void toggleAudio()}
-                    className="blay-button min-h-8 px-2.5 text-[11px]"
-                  >
-                    {audioPlaying ? (
-                      <Pause aria-hidden="true" size={12} />
-                    ) : (
-                      <Play aria-hidden="true" size={12} />
-                    )}
-                    {audioPlaying ? r.pauseSound : r.playSound}
-                  </button>
-                </div>
+              <div
+                aria-hidden="true"
+                className="hidden h-5 w-px shrink-0 bg-[var(--relax-border)] lg:block"
+              />
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  aria-label={audioPlaying ? r.pauseSound : r.playSound}
+                  aria-pressed={audioPlaying}
+                  title={r.audioHint}
+                  onClick={() => void toggleAudio()}
+                  className={[
+                    "inline-flex min-h-7 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition",
+                    audioPlaying
+                      ? "relax-pill-active"
+                      : "relax-pill text-[var(--relax-ink)]",
+                  ].join(" ")}
+                >
+                  {audioPlaying ? (
+                    <Pause aria-hidden="true" size={12} />
+                  ) : (
+                    <Play aria-hidden="true" size={12} />
+                  )}
+                  {audioPlaying ? r.pauseSound : r.playSound}
+                </button>
+
                 <div
                   role="group"
                   aria-label={r.soundscapeLabel}
-                  className="mt-1.5 flex flex-wrap gap-1.5"
+                  className="flex flex-wrap items-center gap-1"
                 >
                   {SOUNDSCAPES.map((item) => {
                     const copy = r.soundscapes[item.id];
+                    const active = soundscape === item.id;
                     return (
                       <button
                         key={item.id}
                         type="button"
-                        aria-pressed={soundscape === item.id}
+                        aria-pressed={active}
                         title={copy.description}
                         onClick={() => chooseSoundscape(item.id)}
                         className={[
-                          "inline-flex min-h-8 items-center gap-1.5 rounded-[var(--radius-button)] border px-2.5 text-[11px] font-semibold",
-                          soundscape === item.id
-                            ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                            : "border-[var(--border-strong-color)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]",
+                          "inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition",
+                          active
+                            ? "relax-pill-active"
+                            : "border-transparent text-[var(--relax-ink-muted)] hover:bg-[var(--relax-pill-hover)] hover:text-[var(--relax-ink)]",
                         ].join(" ")}
                       >
                         {SOUND_ICONS[item.id]}
@@ -676,11 +764,15 @@ export function RelaxApp({
                     );
                   })}
                 </div>
-                <label className="mt-2.5 flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+
+                <label
+                  title={r.audioHint}
+                  className="ml-auto flex items-center gap-1.5 text-[11px] text-[var(--relax-ink-muted)]"
+                >
                   <Volume2
                     aria-hidden="true"
-                    size={14}
-                    className="shrink-0 text-[var(--accent)]"
+                    size={13}
+                    className="shrink-0 text-[var(--relax-ink-soft)]"
                   />
                   <span className="sr-only">{r.volumeLabel}</span>
                   <input
@@ -693,15 +785,12 @@ export function RelaxApp({
                     onChange={(event) =>
                       handleVolumeChange(Number(event.target.value))
                     }
-                    className="w-full accent-[var(--accent)]"
+                    className="w-20 accent-[var(--accent)] sm:w-24"
                   />
-                  <output className="w-9 shrink-0 text-right tabular-nums text-[var(--text-muted)]">
+                  <output className="w-8 shrink-0 text-right text-[10px] tabular-nums text-[var(--relax-ink-muted)]">
                     {Math.round(volume * 100)}%
                   </output>
                 </label>
-                <p className="mt-1 text-[10px] leading-snug text-[var(--text-muted)]">
-                  {r.audioHint}
-                </p>
               </div>
             </div>
           </section>

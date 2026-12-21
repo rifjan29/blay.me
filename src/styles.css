@@ -302,6 +302,65 @@
     border-radius: var(--radius-badge);
     box-shadow: var(--shadow-track);
   }
+
+  .relax-dock {
+    background: var(--relax-dock-bg);
+    border: 1px solid var(--relax-border);
+    box-shadow: var(--relax-shadow);
+    color: var(--relax-ink);
+    backdrop-filter: blur(22px) saturate(145%);
+    -webkit-backdrop-filter: blur(22px) saturate(145%);
+  }
+
+  .relax-pill {
+    background: var(--relax-pill-bg);
+    border: 1px solid var(--relax-border);
+    color: var(--relax-ink-soft);
+    backdrop-filter: blur(18px) saturate(135%);
+    -webkit-backdrop-filter: blur(18px) saturate(135%);
+    transition:
+      background-color var(--duration-fast) var(--ease-out),
+      border-color var(--duration-fast) var(--ease-out),
+      color var(--duration-fast) var(--ease-out);
+  }
+
+  .relax-pill:hover {
+    background: var(--relax-pill-hover);
+    border-color: var(--relax-border-strong);
+    color: var(--relax-ink);
+  }
+
+  .relax-pill-active {
+    background: var(--relax-active-bg);
+    border-color: var(--relax-active-border);
+    color: var(--relax-ink);
+    box-shadow: inset 0 1px 0 var(--relax-sheen);
+  }
+
+  .relax-text-glow {
+    text-shadow: var(--relax-text-shadow);
+  }
+
+  .relax-timer-glow {
+    text-shadow: var(--relax-timer-shadow);
+  }
+}
+
+@media (forced-colors: active) {
+  .relax-dock,
+  .relax-pill {
+    background: Canvas;
+    border-color: CanvasText;
+    color: CanvasText;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .relax-pill-active {
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+  }
 }
 
 /* 3D Mascot micro-motion (GPU-composited transforms only; zero WebGL overhead). */
@@ -496,6 +555,14 @@
   animation-direction: alternate;
 }
 
+.relax-kenburns {
+  animation-name: relax-kenburns;
+  animation-duration: 38s;
+  animation-direction: alternate;
+  animation-timing-function: ease-in-out;
+  will-change: transform;
+}
+
 .relax-rain {
   animation-name: relax-rain;
   animation-duration: 1.3s;
@@ -509,18 +576,21 @@
   animation-direction: alternate;
 }
 
-.relax-twinkle {
-  animation-name: relax-twinkle;
-  animation-duration: 3.6s;
-  animation-direction: alternate;
-}
-
 [data-relax-motion="off"] .relax-motion {
   animation: none !important;
 }
 
 [data-relax-paused="true"] .relax-motion {
   animation-play-state: paused;
+}
+
+@keyframes relax-kenburns {
+  from {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.06) translate3d(-0.8%, -0.6%, 0);
+  }
 }
 
 @keyframes relax-sway {

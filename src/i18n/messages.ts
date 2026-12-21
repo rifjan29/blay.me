@@ -1071,7 +1071,7 @@ export const MESSAGES: Record<Language, Messages> = {
       soundscapes: {
         "lofi-chords": {
           label: "Kord Lo-fi Hangat",
-          description: "Alunan kord pelan dan lembut.",
+          description: "Alunan piano Rhodes, beat lo-fi santai, dan vinyl halus.",
         },
         "forest-rain": {
           label: "Hujan Hutan",
@@ -1887,7 +1887,7 @@ export const MESSAGES: Record<Language, Messages> = {
       soundscapes: {
         "lofi-chords": {
           label: "Warm Lo-fi Chords",
-          description: "Soft triangle-wave chords with a warm filter.",
+          description: "Cozy Rhodes jazz chords, laid-back beat, and soft vinyl.",
         },
         "forest-rain": {
           label: "Forest Rain",
