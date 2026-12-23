@@ -14,6 +14,21 @@ export const COLOR_THEMES = [
     label: "Neon",
     description: "Deep graphite canvas with a precise neon accent.",
   },
+  {
+    id: "mono",
+    label: "Mono",
+    description: "Minimalist monochrome black and white.",
+  },
+  {
+    id: "soft",
+    label: "Soft",
+    description: "Warm, gentle, and playful paper-clay tones.",
+  },
+  {
+    id: "terminal",
+    label: "Terminal",
+    description: "Crisp developer console aesthetic.",
+  },
 ] as const;
 
 export const SURFACE_STYLES = [
@@ -46,32 +61,53 @@ export interface ThemeSelection {
 
 export const DEFAULT_THEME_ID = "dark:glass";
 
-const NAMES: Record<`${ColorTheme}:${SurfaceStyle}`, string> = {
-  "dark:glass": "Dark Glass",
-  "dark:flat": "Dark Flat",
-  "dark:clay": "Dark Clay",
-  "light:glass": "Light Glass",
-  "light:flat": "Light Flat",
-  "light:clay": "Light Clay",
-  "neon:glass": "Neon Accent",
-  "neon:flat": "Neon Flat",
-  "neon:clay": "Neon Clay",
-};
+const BUILTIN_SPECS: ReadonlyArray<readonly [ColorTheme, SurfaceStyle, string]> = [
+  ["dark", "glass", "Dark Glass"],
+  ["dark", "flat", "Dark Flat"],
+  ["dark", "clay", "Dark Clay"],
+  ["light", "glass", "Light Glass"],
+  ["light", "flat", "Light Flat"],
+  ["light", "clay", "Light Clay"],
+  ["neon", "glass", "Neon Accent"],
+  ["neon", "flat", "Neon Flat"],
+  ["neon", "clay", "Neon Clay"],
+  ["mono", "flat", "Mono"],
+  ["soft", "clay", "Soft"],
+  ["terminal", "flat", "Terminal"],
+];
 
-export const ALL_THEMES: readonly ThemeSelection[] = COLOR_THEMES.flatMap(
-  (color) =>
-    SURFACE_STYLES.map((surface) => ({
-      id: `${color.id}:${surface.id}`,
-      color: color.id,
-      surface: surface.id,
-      name: NAMES[`${color.id}:${surface.id}`],
-    })),
+const NAMES = new Map<string, string>(
+  BUILTIN_SPECS.map(([c, s, name]) => [`${c}:${s}`, name]),
 );
+
+export const ALL_THEMES: readonly ThemeSelection[] = BUILTIN_SPECS.map(
+  ([color, surface, name]) => ({
+    id: `${color}:${surface}`,
+    color,
+    surface,
+    name,
+  }),
+);
+
+export const SIGNATURE_THEMES: readonly ThemeSelection[] = [
+  "mono:flat",
+  "soft:clay",
+  "terminal:flat",
+].map((id) => {
+  const theme = ALL_THEMES.find((candidate) => candidate.id === id);
+  if (!theme) {
+    throw new Error(`Missing built-in signature theme: ${id}`);
+  }
+  return theme;
+});
 
 export const PRESET_THEMES: readonly ThemeSelection[] = [
   "dark:glass",
   "light:glass",
   "neon:glass",
+  "mono:flat",
+  "soft:clay",
+  "terminal:flat",
 ].map((id) => {
   const theme = ALL_THEMES.find((candidate) => candidate.id === id);
   if (!theme) {
@@ -92,11 +128,13 @@ export function themeFromId(id: string): ThemeSelection | null {
   const [color, surface, ...rest] = id.split(":");
   if (rest.length > 0 || !color || !surface) return null;
   if (!isColorTheme(color) || !isSurfaceStyle(surface)) return null;
+  const name = NAMES.get(id);
+  if (!name) return null;
   return {
     id,
     color,
     surface,
-    name: NAMES[`${color}:${surface}`],
+    name,
   };
 }
 

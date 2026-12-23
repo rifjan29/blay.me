@@ -413,6 +413,36 @@ export interface Messages {
     widgetOpacityHint: (min: number, max: number) => string;
     alwaysOnTopTitle: string;
     alwaysOnTopDesc: string;
+    petHeading: string;
+    petDesc: string;
+    petEnabledTitle: string;
+    petEnabledDesc: string;
+    petFreeRoamingTitle: string;
+    petFreeRoamingDesc: string;
+    petSurprisesTitle: string;
+    petSurprisesDesc: string;
+    petCursorTitle: string;
+    petCursorDesc: string;
+    petRandomTitle: string;
+    petRandomDesc: string;
+    petSmartTitle: string;
+    petSmartDesc: string;
+    petAlwaysOnTopTitle: string;
+    petAlwaysOnTopDesc: string;
+    petRoamingSpeedLabel: string;
+    petRoamingSpeedHint: (min: number, max: number) => string;
+    petSurpriseFrequencyLabel: string;
+    petSurpriseFrequencyHint: string;
+    petInteractionIntensityLabel: string;
+    petInteractionIntensityHint: string;
+    petQuietHoursTitle: string;
+    petQuietHoursDesc: string;
+    petQuietStartLabel: string;
+    petQuietEndLabel: string;
+    petResetTitle: string;
+    petResetDesc: string;
+    petResetBtn: string;
+    petResetDone: string;
     wellbeingHeading: string;
     wellbeingDesc: string;
     trackingTitle: string;
@@ -1006,6 +1036,11 @@ export const MESSAGES: Record<Language, Messages> = {
         storage: "Penyimpanan penuh",
         battery: "Baterai",
         system: "Sistem",
+        weather: "Cuaca",
+        prayer: "Jadwal salat",
+        reminder: "Pengingat harian",
+        developer: "Developer",
+        focus: "Sesi fokus",
       },
       notificationActions: {
         shown: "Ditampilkan",
@@ -1104,7 +1139,7 @@ export const MESSAGES: Record<Language, Messages> = {
       followSystemDesc:
         "Otomatis pakai Dark Glass saat OS mode gelap, dan Light Glass saat OS mode terang.",
       systemBadge: "Sistem",
-      allCombinations: "Semua 9 kombinasi · warna × gaya",
+      allCombinations: "Semua 12 tema · warna × gaya",
       surfaceSummary: "Glass · Flat · Clay",
       onLabel: "Aktif",
       offLabel: "Mati",
@@ -1135,6 +1170,49 @@ export const MESSAGES: Record<Language, Messages> = {
       alwaysOnTopTitle: "Tempel widget di atas jendela lain",
       alwaysOnTopDesc:
         "Di beberapa sistem desktop (seperti Wayland), posisi atas tetap diatur oleh sistem jendela.",
+      petHeading: "Maskot desktop",
+      petDesc:
+        "Maskot kecil yang hidup di jendela transparan sendiri, terpisah dari widget. Bisa dimatikan kapan saja tanpa mengganggu aplikasi lain.",
+      petEnabledTitle: "Aktifkan maskot desktop",
+      petEnabledDesc:
+        "Tampilkan maskot melayang di atas desktop. Saat dimatikan, semua perilaku maskot berhenti.",
+      petFreeRoamingTitle: "Jalan-jalan bebas",
+      petFreeRoamingDesc:
+        "Maskot boleh berjalan, duduk, meregangkan badan, dan pindah posisi di dalam batas layar.",
+      petSurprisesTitle: "Kejutan pinggir layar",
+      petSurprisesDesc:
+        "Sesekali maskot mengintip dari tepi layar lalu kembali ke aktivitas sebelumnya.",
+      petCursorTitle: "Interaksi kursor",
+      petCursorDesc:
+        "Mata dan kepala mengikuti kursor. Klik untuk memantul, elus untuk sayang, klik dua kali untuk membuka dashboard.",
+      petRandomTitle: "Perilaku acak",
+      petRandomDesc:
+        "Animasi kecil spontan seperti bermain antena, menggeliat, atau melirik sekitar.",
+      petSmartTitle: "Reaksi pintar",
+      petSmartDesc:
+        "Maskot menanggapi beban CPU, RAM, baterai, cuaca hujan, dan sesi fokus dengan ekspresi halus. Memakai ambang dan jeda agar tidak rewel.",
+      petAlwaysOnTopTitle: "Maskot selalu di atas",
+      petAlwaysOnTopDesc:
+        "Tetap terlihat di atas jendela lain. Di Wayland pengaturan ini mengikuti sistem jendela.",
+      petRoamingSpeedLabel: "Kecepatan jalan-jalan",
+      petRoamingSpeedHint: (min, max) =>
+        `${min}–${max}× kecepatan jelajah maskot di layar.`,
+      petSurpriseFrequencyLabel: "Frekuensi kejutan",
+      petSurpriseFrequencyHint:
+        "Seberapa sering maskot mengintip dari tepi layar saat santai.",
+      petInteractionIntensityLabel: "Intensitas interaksi",
+      petInteractionIntensityHint:
+        "Seberapa ekspresif reaksi maskot terhadap kursor, sentuhan, dan kejutan.",
+      petQuietHoursTitle: "Jam tenang",
+      petQuietHoursDesc:
+        "Selama jam ini maskot tetap terlihat tetapi menahan diri dari jalan-jalan dan kejutan.",
+      petQuietStartLabel: "Mulai",
+      petQuietEndLabel: "Selesai",
+      petResetTitle: "Kembalikan posisi maskot",
+      petResetDesc:
+        "Pindahkan maskot kembali ke pojok kanan bawah layar utama.",
+      petResetBtn: "Reset posisi maskot",
+      petResetDone: "Posisi maskot dikembalikan.",
       wellbeingHeading: "Istirahat & fokus",
       wellbeingDesc:
         "Mendeteksi aktivitas lewat API bawaan sistem tanpa merekam ketikan atau layar. Mematikan fitur ini langsung menghentikan pencatatan baru.",
@@ -1822,6 +1900,11 @@ export const MESSAGES: Record<Language, Messages> = {
         storage: "Storage",
         battery: "Battery",
         system: "System",
+        weather: "Weather",
+        prayer: "Prayer schedule",
+        reminder: "Daily reminder",
+        developer: "Developer",
+        focus: "Focus session",
       },
       notificationActions: {
         shown: "Shown",
@@ -1920,7 +2003,7 @@ export const MESSAGES: Record<Language, Messages> = {
       followSystemDesc:
         "Uses Dark Glass when the OS prefers dark mode, and Light Glass when it prefers light.",
       systemBadge: "System",
-      allCombinations: "All 9 combinations · color × surface",
+      allCombinations: "All 12 themes · color × surface",
       surfaceSummary: "Glass · Flat · Clay",
       onLabel: "On",
       offLabel: "Off",
@@ -1951,6 +2034,49 @@ export const MESSAGES: Record<Language, Messages> = {
       alwaysOnTopTitle: "Keep widget above other windows",
       alwaysOnTopDesc:
         "Window manager support varies on Wayland and on X11 without a compositor.",
+      petHeading: "Desktop mascot",
+      petDesc:
+        "A small living mascot in its own transparent window, independent from the widget. Turn it off any time without disturbing other apps.",
+      petEnabledTitle: "Enable desktop pet",
+      petEnabledDesc:
+        "Shows the mascot floating on your desktop. Turning it off pauses all pet behaviour.",
+      petFreeRoamingTitle: "Free roaming",
+      petFreeRoamingDesc:
+        "Lets the mascot walk, sit, stretch, and move around within the screen bounds.",
+      petSurprisesTitle: "Screen-edge surprises",
+      petSurprisesDesc:
+        "Every so often the mascot peeks from a screen edge and then returns to what it was doing.",
+      petCursorTitle: "Cursor interaction",
+      petCursorDesc:
+        "Eyes and head follow your cursor. Click for a bounce, hold to pet, double-click to open the dashboard.",
+      petRandomTitle: "Random behaviours",
+      petRandomDesc:
+        "Spontaneous little animations like antenna play, stretching, or looking around.",
+      petSmartTitle: "Smart reactions",
+      petSmartDesc:
+        "Subtle reactions to CPU, RAM, battery, rain, and focus sessions. Uses thresholds and cooldowns to stay unobtrusive.",
+      petAlwaysOnTopTitle: "Keep mascot on top",
+      petAlwaysOnTopDesc:
+        "Stays above other windows. On Wayland the window manager decides placement.",
+      petRoamingSpeedLabel: "Roaming speed",
+      petRoamingSpeedHint: (min, max) =>
+        `${min}–${max}× how briskly the mascot roams the screen.`,
+      petSurpriseFrequencyLabel: "Surprise frequency",
+      petSurpriseFrequencyHint:
+        "How often the mascot peeks from a screen edge while relaxing.",
+      petInteractionIntensityLabel: "Interaction intensity",
+      petInteractionIntensityHint:
+        "How expressive the mascot is toward your cursor, touch, and surprises.",
+      petQuietHoursTitle: "Quiet hours",
+      petQuietHoursDesc:
+        "During these hours the mascot stays visible but holds back roaming and surprises.",
+      petQuietStartLabel: "Start",
+      petQuietEndLabel: "End",
+      petResetTitle: "Reset mascot position",
+      petResetDesc:
+        "Bring the mascot back to the bottom-right corner of the primary display.",
+      petResetBtn: "Reset mascot position",
+      petResetDone: "Mascot position restored.",
       wellbeingHeading: "Digital wellbeing",
       wellbeingDesc:
         "Idle detection uses native OS APIs only—no keystrokes or screenshots. Turning this off stops new writes right away.",

@@ -10,12 +10,23 @@ import {
 } from "react";
 
 export type MascotMood =
+  | "happy"
   | "chill"
+  | "sleepy"
+  | "sleeping"
   | "focus"
+  | "relaxed"
+  | "concerned"
   | "warm"
+  | "excited"
+  | "celebrating"
+  | "rainy"
+  | "low_battery"
+  | "high_cpu"
+  | "high_ram"
+  | "break_time"
   | "break"
-  | "danger"
-  | "sleeping";
+  | "danger";
 
 export type MascotReaction =
   | "celebrate"
@@ -51,8 +62,9 @@ const POKE_WINDOW_MS = 6500;
 
 /**
  * Lightweight 3D-shaded interactive companion mascot inspired by the chubby
- * ceramic blay.me robot. Uses layered volumetric SVG shading + CSS 3D tilt +
- * live cursor eye-tracking with zero WebGL/VRAM overhead.
+ * ceramic blay.me robot. Uses layered volumetric SVG shading + rAF-throttled
+ * CSS-variable eye tracking (zero React re-renders on pointermove) and pauses
+ * idle animations whenever the document is hidden/unfocused to minimize CPU.
  */
 export function BlayMascot3D({
   mood = "chill",
@@ -67,8 +79,15 @@ export function BlayMascot3D({
 }: BlayMascot3DProps) {
   const uid = useId().replace(/:/g, "");
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0, lookX: 0, lookY: 0 });
+  const tiltRef = useRef<HTMLDivElement | null>(null);
+  const visorRef = useRef<SVGGElement | null>(null);
+  const faceRef = useRef<SVGGElement | null>(null);
+  const antennaRef = useRef<SVGGElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const pendingPointerRef = useRef<{ x: number; y: number } | null>(null);
+
   const [hovered, setHovered] = useState(false);
+  const [animPaused, setAnimPaused] = useState(false);
   const [reaction, setReaction] = useState<MascotReaction | null>(null);
   const [bounceKey, setBounceKey] = useState(0);
   const pokeTimesRef = useRef<number[]>([]);
@@ -80,43 +99,105 @@ export function BlayMascot3D({
       if (reactionTimerRef.current !== null) {
         window.clearTimeout(reactionTimerRef.current);
       }
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
     };
   }, []);
 
-  const updateLookFromClient = useCallback((clientX: number, clientY: number) => {
-    const el = containerRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const nx = Math.max(-1, Math.min(1, (clientX - cx) / (rect.width * 1.4)));
-    const ny = Math.max(-1, Math.min(1, (clientY - cy) / (rect.height * 1.4)));
-    setTilt({
-      rx: -ny * 15,
-      ry: nx * 18,
-      lookX: nx * 3.4,
-      lookY: ny * 2.4,
-    });
+  // Pause idle CSS animations when the widget is hidden or blurred to keep
+  // WebKitGTK / Chromium CPU usage near 0% while working in other windows.
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    const syncVisibility = () => {
+      setAnimPaused(document.visibilityState === "hidden");
+    };
+    const onBlur = () => setAnimPaused(true);
+    const onFocus = () => setAnimPaused(document.visibilityState === "hidden");
+    document.addEventListener("visibilitychange", syncVisibility);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", syncVisibility);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
+    };
   }, []);
 
-  // Track pointer across the window subtly while interactive so the mascot
-  // feels genuinely alive without needing heavy animation loops.
+  const applyLookDom = useCallback((nx: number, ny: number, isHover: boolean) => {
+    const rx = (-ny * 14).toFixed(1);
+    const ry = (nx * 16).toFixed(1);
+    const lookX = nx * 3.2;
+    const lookY = ny * 2.2;
+    if (tiltRef.current) {
+      tiltRef.current.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg) scale(${isHover ? 1.06 : 1})`;
+    }
+    if (visorRef.current) {
+      visorRef.current.setAttribute(
+        "transform",
+        `translate(${(lookX * 0.42).toFixed(2)} ${(lookY * 0.42).toFixed(2)})`,
+      );
+    }
+    if (faceRef.current) {
+      faceRef.current.setAttribute(
+        "transform",
+        `translate(${lookX.toFixed(2)} ${lookY.toFixed(2)})`,
+      );
+    }
+    if (antennaRef.current) {
+      antennaRef.current.setAttribute(
+        "transform",
+        `translate(${(-lookX * 0.35).toFixed(2)} 0)`,
+      );
+    }
+  }, []);
+
+  const resetLookDom = useCallback(() => {
+    if (tiltRef.current) {
+      tiltRef.current.style.transform = "";
+    }
+    visorRef.current?.setAttribute("transform", "translate(0 0)");
+    faceRef.current?.setAttribute("transform", "translate(0 0)");
+    antennaRef.current?.setAttribute("transform", "translate(0 0)");
+  }, []);
+
+  // Zero-re-render pointer eye tracking coalesced via requestAnimationFrame.
   useEffect(() => {
     if (!interactive || typeof window === "undefined") return;
+    const flush = () => {
+      rafRef.current = null;
+      const pt = pendingPointerRef.current;
+      const el = containerRef.current;
+      if (!pt || !el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const nx = Math.max(-1, Math.min(1, (pt.x - cx) / (rect.width * 1.6)));
+      const ny = Math.max(-1, Math.min(1, (pt.y - cy) / (rect.height * 1.6)));
+      applyLookDom(nx, ny, hovered);
+    };
     const handleMove = (event: PointerEvent) => {
-      updateLookFromClient(event.clientX, event.clientY);
+      pendingPointerRef.current = { x: event.clientX, y: event.clientY };
+      if (rafRef.current === null) {
+        rafRef.current = window.requestAnimationFrame(flush);
+      }
     };
     const handleBlur = () => {
-      setTilt({ rx: 0, ry: 0, lookX: 0, lookY: 0 });
+      pendingPointerRef.current = null;
+      resetLookDom();
     };
     window.addEventListener("pointermove", handleMove, { passive: true });
     window.addEventListener("blur", handleBlur);
     return () => {
       window.removeEventListener("pointermove", handleMove);
       window.removeEventListener("blur", handleBlur);
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
     };
-  }, [interactive, updateLookFromClient]);
+  }, [interactive, hovered, applyLookDom, resetLookDom]);
 
   const triggerPoke = useCallback(() => {
     if (!interactive) return;
@@ -171,16 +252,31 @@ export function BlayMascot3D({
 
   const effectiveReaction = forcedReaction ?? reaction;
   const activeState = breathingPhase ? "sleeping" : (effectiveReaction ?? mood);
+
   const isDanger = activeState === "danger";
-  const isSleeping = activeState === "sleeping";
-  const isCelebrating = activeState === "celebrate";
+  const isHighCpu = activeState === "high_cpu";
+  const isHighRam = activeState === "high_ram";
+  const isLowBattery = activeState === "low_battery";
+  const isSleeping = activeState === "sleeping" || activeState === "sleepy";
+  const isCelebrating = activeState === "celebrate" || activeState === "celebrating";
+  const isExcited = activeState === "excited";
+  const isRainy = activeState === "rainy";
+  const isRelaxed = activeState === "relaxed";
   const isLove = activeState === "love";
   const isCoffee = activeState === "coffee";
   const isCool = activeState === "cool" || activeState === "focus";
-  const isBreak = activeState === "break";
+  const isBreak = activeState === "break" || activeState === "break_time";
   const isAnnoyed = activeState === "annoyed";
-  const isWink = activeState === "wink" || activeState === "chill" || isCoffee;
-  const isWarm = activeState === "warm";
+  const isWarm = activeState === "warm" || activeState === "concerned";
+  const isWink =
+    activeState === "wink" ||
+    activeState === "chill" ||
+    activeState === "happy" ||
+    isCoffee ||
+    isRainy;
+
+  const isAlertAura = isDanger || isHighCpu || isHighRam || isLowBattery;
+  const isWarnAura = isBreak || isWarm;
 
   const motionClass = breathingPhase
     ? breathingPhase === "in"
@@ -190,9 +286,9 @@ export function BlayMascot3D({
         : "mascot-breathe-out"
     : bounceKey > 0 && effectiveReaction !== null
       ? "mascot-body-bounce"
-      : isDanger
+      : isDanger || isHighCpu
         ? "mascot-body-shiver"
-        : isSleeping
+        : isSleeping || isLowBattery
           ? "mascot-body-sleep"
           : "mascot-body-float";
 
@@ -202,17 +298,6 @@ export function BlayMascot3D({
   const sheenGradId = `mascot-sheen-${uid}`;
   const shadowGradId = `mascot-shadow-${uid}`;
   const glowGradId = `mascot-glow-${uid}`;
-
-  const visorTx = tilt.lookX * 0.45;
-  const visorTy = tilt.lookY * 0.45;
-  const eyeTx = tilt.lookX;
-  const eyeTy = tilt.lookY;
-  const antennaTx = -tilt.lookX * 0.4;
-
-  const transformStyle =
-    interactive && !breathingPhase
-      ? `rotateX(${tilt.rx.toFixed(1)}deg) rotateY(${tilt.ry.toFixed(1)}deg) scale(${hovered ? 1.06 : 1})`
-      : undefined;
 
   return (
     <div
@@ -226,13 +311,24 @@ export function BlayMascot3D({
       data-mood={mood}
       data-reaction={effectiveReaction ?? ""}
       data-breathing={breathingPhase ?? ""}
+      data-hovered={hovered ? "true" : "false"}
+      data-anim-active={
+        !animPaused && (effectiveReaction !== null || breathingPhase !== null)
+          ? "true"
+          : "false"
+      }
+      data-anim-paused={animPaused && !hovered && !breathingPhase ? "true" : "false"}
       onPointerDown={handlePointerDown}
       onMouseDown={handleMouseDown}
-      onPointerEnter={() => interactive && setHovered(true)}
+      onPointerEnter={() => {
+        if (!interactive) return;
+        setHovered(true);
+        setAnimPaused(false);
+      }}
       onPointerLeave={() => {
         if (!interactive) return;
         setHovered(false);
-        setTilt({ rx: 0, ry: 0, lookX: 0, lookY: 0 });
+        resetLookDom();
       }}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
@@ -246,12 +342,13 @@ export function BlayMascot3D({
       ].join(" ")}
     >
       <div
+        ref={tiltRef}
         key={bounceKey > 0 && reaction ? `bounce-${bounceKey}` : "idle"}
-        className={["h-full w-full transition-transform duration-150 ease-out", motionClass].join(" ")}
-        style={{
-          transform: transformStyle,
-          transformStyle: "preserve-3d",
-        }}
+        className={[
+          "h-full w-full transition-transform duration-150 ease-out",
+          motionClass,
+        ].join(" ")}
+        style={{ transformStyle: "preserve-3d" }}
       >
         <svg
           viewBox="0 0 100 100"
@@ -260,7 +357,6 @@ export function BlayMascot3D({
           className="h-full w-full overflow-visible"
         >
           <defs>
-            {/* 3D Ceramic Body Radial Shading */}
             <radialGradient id={shellGradId} cx="34%" cy="24%" r="72%" fx="28%" fy="18%">
               <stop offset="0%" stopColor="var(--mascot-shell-hi)" />
               <stop offset="56%" stopColor="var(--mascot-shell-mid)" />
@@ -268,62 +364,51 @@ export function BlayMascot3D({
               <stop offset="100%" stopColor="var(--mascot-shell-rim)" />
             </radialGradient>
 
-            {/* 3D Limb Shading */}
             <radialGradient id={limbGradId} cx="35%" cy="25%" r="75%">
               <stop offset="0%" stopColor="var(--mascot-shell-hi)" />
               <stop offset="65%" stopColor="var(--mascot-shell-mid)" />
               <stop offset="100%" stopColor="var(--mascot-shell-lo)" />
             </radialGradient>
 
-            {/* Glossy Dark Visor Gradient */}
             <linearGradient id={visorGradId} x1="20%" y1="0%" x2="80%" y2="100%">
               <stop offset="0%" stopColor="var(--mascot-visor-hi)" />
               <stop offset="48%" stopColor="var(--mascot-visor-mid)" />
               <stop offset="100%" stopColor="var(--mascot-visor-lo)" />
             </linearGradient>
 
-            {/* Top Glass Reflection Sheen */}
             <linearGradient id={sheenGradId} x1="0%" y1="0%" x2="0%" y2="100%">
               <stop offset="0%" stopColor="var(--mascot-visor-sheen)" />
               <stop offset="100%" stopColor="transparent" />
             </linearGradient>
 
-            {/* Ground Contact Shadow */}
             <radialGradient id={shadowGradId} cx="50%" cy="50%" r="50%">
               <stop offset="0%" stopColor="var(--mascot-shadow)" />
               <stop offset="100%" stopColor="transparent" />
             </radialGradient>
 
-            {/* Ambient Aura Glow */}
             <radialGradient id={glowGradId} cx="50%" cy="50%" r="50%">
               <stop
                 offset="0%"
                 stopColor={
-                  isDanger
+                  isAlertAura
                     ? "var(--danger)"
-                    : isBreak || isWarm
+                    : isWarnAura
                       ? "var(--warn)"
-                      : isCool
+                      : isCool || isRainy
                         ? "var(--secondary)"
                         : "var(--accent)"
                 }
-                stopOpacity="0.26"
+                stopOpacity="0.24"
               />
               <stop offset="100%" stopColor="transparent" />
             </radialGradient>
           </defs>
 
-          {/* Soft ambient halo behind mascot */}
           <circle cx="50" cy="54" r="42" fill={`url(#${glowGradId})`} />
-
-          {/* Ground 3D drop shadow */}
           <ellipse cx="50" cy="91" rx="26" ry="5.5" fill={`url(#${shadowGradId})`} />
 
-          {/* Two iconic tilted antennas on top */}
-          <g
-            className="mascot-antenna-sway"
-            transform={`translate(${antennaTx.toFixed(2)} 0)`}
-          >
+          {/* Two iconic tilted antennas */}
+          <g ref={antennaRef} className="mascot-antenna-sway">
             <rect
               x="44.5"
               y="7"
@@ -342,7 +427,6 @@ export function BlayMascot3D({
               transform="rotate(20 56 16)"
               fill="var(--mascot-antenna)"
             />
-            {/* Tiny specular catchlight on antennas */}
             <rect
               x="45.8"
               y="9"
@@ -385,12 +469,12 @@ export function BlayMascot3D({
 
           {/* Left Arm */}
           <ellipse
-            cx={isCelebrating ? "14" : "16.5"}
-            cy={isCelebrating ? "48" : isLove ? "64" : "60"}
+            cx={isCelebrating || isExcited ? "14" : "16.5"}
+            cy={isCelebrating || isExcited ? "48" : isLove ? "64" : "60"}
             rx="7.5"
             ry="9.5"
             transform={
-              isCelebrating
+              isCelebrating || isExcited
                 ? "rotate(-48 14 48)"
                 : isLove
                   ? "rotate(32 16.5 64)"
@@ -403,14 +487,14 @@ export function BlayMascot3D({
 
           {/* Right Arm */}
           <ellipse
-            cx={isCelebrating ? "86" : isCool ? "85" : "83.5"}
-            cy={isCelebrating ? "48" : isCool ? "55" : isLove ? "64" : "60"}
+            cx={isCelebrating || isExcited ? "86" : isCool || isRainy ? "85" : "83.5"}
+            cy={isCelebrating || isExcited ? "48" : isCool || isRainy ? "55" : isLove ? "64" : "60"}
             rx="7.5"
             ry="9.5"
             transform={
-              isCelebrating
+              isCelebrating || isExcited
                 ? "rotate(48 86 48)"
-                : isCool
+                : isCool || isRainy
                   ? "rotate(32 85 55)"
                   : isLove
                     ? "rotate(-32 83.5 64)"
@@ -421,7 +505,7 @@ export function BlayMascot3D({
             strokeWidth="2.6"
           />
 
-          {/* Chubby 3D Rounded Ceramic Body */}
+          {/* Chubby 3D Ceramic Body */}
           <rect
             x="17.5"
             y="21"
@@ -432,8 +516,6 @@ export function BlayMascot3D({
             stroke="var(--mascot-outline)"
             strokeWidth="2.9"
           />
-
-          {/* 3D Ceramic Specular Highlight on Top-Left Crown */}
           <path
             d="M 27 31 C 31 24.5, 42 23.5, 51 24"
             fill="none"
@@ -443,8 +525,8 @@ export function BlayMascot3D({
             opacity="0.92"
           />
 
-          {/* Dark Glossy Visor Faceplate (with subtle parallax shift) */}
-          <g transform={`translate(${visorTx.toFixed(2)} ${visorTy.toFixed(2)})`}>
+          {/* Glossy Dark Visor */}
+          <g ref={visorRef}>
             <rect
               x="25.5"
               y="30"
@@ -455,23 +537,34 @@ export function BlayMascot3D({
               stroke="var(--mascot-outline)"
               strokeWidth="2.2"
             />
-            {/* Curved glass reflection along top of visor */}
             <path
               d="M 32 33.5 H 68 C 70.5 33.5 72 35.5 72 38 C 61 42.5 39 42.5 28 38 C 28 35.5 29.5 33.5 32 33.5 Z"
               fill={`url(#${sheenGradId})`}
             />
 
-            {/* Expressive Face (Eye-tracking layer) */}
-            <g transform={`translate(${eyeTx.toFixed(2)} ${eyeTy.toFixed(2)})`}>
-              {/* Rosy Cheeks */}
-              {!isDanger && !isAnnoyed ? (
+            {/* Expressive Face */}
+            <g ref={faceRef}>
+              {!isDanger && !isAnnoyed && !isHighCpu && !isHighRam ? (
                 <>
-                  <ellipse cx="34.5" cy="54.5" rx="3.4" ry="2.1" fill="var(--mascot-blush)" opacity="0.85" />
-                  <ellipse cx="65.5" cy="54.5" rx="3.4" ry="2.1" fill="var(--mascot-blush)" opacity="0.85" />
+                  <ellipse
+                    cx="34.5"
+                    cy="54.5"
+                    rx="3.4"
+                    ry="2.1"
+                    fill="var(--mascot-blush)"
+                    opacity={hovered ? "0.95" : "0.82"}
+                  />
+                  <ellipse
+                    cx="65.5"
+                    cy="54.5"
+                    rx="3.4"
+                    ry="2.1"
+                    fill="var(--mascot-blush)"
+                    opacity={hovered ? "0.95" : "0.82"}
+                  />
                 </>
               ) : null}
 
-              {/* EYES by mood / reaction */}
               {isSleeping ? (
                 <>
                   <path
@@ -513,6 +606,41 @@ export function BlayMascot3D({
                     fill="var(--mascot-mouth)"
                   />
                 </>
+              ) : isExcited ? (
+                <>
+                  <circle cx="39" cy="47.5" r="4.6" fill="var(--mascot-eye)" />
+                  <circle cx="61" cy="47.5" r="4.6" fill="var(--mascot-eye)" />
+                  <circle cx="40.5" cy="45.8" r="1.5" fill="var(--mascot-spark)" />
+                  <circle cx="62.5" cy="45.8" r="1.5" fill="var(--mascot-spark)" />
+                  <path
+                    d="M 43.5 52.5 Q 50 62.5 56.5 52.5 Z"
+                    fill="var(--mascot-mouth)"
+                  />
+                </>
+              ) : isRelaxed ? (
+                <>
+                  <path
+                    d="M 35.5 48.5 Q 39.5 45 43.5 48.5"
+                    fill="none"
+                    stroke="var(--mascot-eye)"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M 56.5 48.5 Q 60.5 45 64.5 48.5"
+                    fill="none"
+                    stroke="var(--mascot-eye)"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M 46 54.5 Q 50 58 54 54.5"
+                    fill="none"
+                    stroke="var(--mascot-mouth)"
+                    strokeWidth="2.3"
+                    strokeLinecap="round"
+                  />
+                </>
               ) : isLove ? (
                 <>
                   <path
@@ -536,7 +664,6 @@ export function BlayMascot3D({
                 </>
               ) : isCool ? (
                 <>
-                  {/* Sleek dark 3D sunglasses */}
                   <rect
                     x="32"
                     y="42"
@@ -565,7 +692,6 @@ export function BlayMascot3D({
                     stroke="var(--mascot-eye)"
                     strokeWidth="1.5"
                   />
-                  {/* Diagonal shine across sunglasses */}
                   <line
                     x1="35"
                     y1="50"
@@ -592,7 +718,59 @@ export function BlayMascot3D({
                     strokeLinecap="round"
                   />
                 </>
-              ) : isDanger ? (
+              ) : isLowBattery ? (
+                <>
+                  {/* Tired half-lidded eyes */}
+                  <line
+                    x1="34.5"
+                    y1="47.5"
+                    x2="43.5"
+                    y2="49"
+                    stroke="var(--mascot-eye)"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1="65.5"
+                    y1="47.5"
+                    x2="56.5"
+                    y2="49"
+                    stroke="var(--mascot-eye)"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M 46.5 57 Q 50 54.5 53.5 57"
+                    fill="none"
+                    stroke="var(--warn)"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  />
+                </>
+              ) : isHighRam ? (
+                <>
+                  {/* Dizzy overloaded eyes */}
+                  <path
+                    d="M 35.5 44.5 L 42.5 51.5 M 42.5 44.5 L 35.5 51.5"
+                    stroke="var(--mascot-eye)"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M 57.5 44.5 L 64.5 51.5 M 64.5 44.5 L 57.5 51.5"
+                    stroke="var(--mascot-eye)"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M 45 56.5 Q 47.5 54 50 56.5 T 55 56.5"
+                    fill="none"
+                    stroke="var(--warn)"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                  />
+                </>
+              ) : isDanger || isHighCpu ? (
                 <>
                   <circle cx="39" cy="47.5" r="4.6" fill="var(--mascot-eye)" />
                   <circle cx="61" cy="47.5" r="4.6" fill="var(--mascot-eye)" />
@@ -644,7 +822,6 @@ export function BlayMascot3D({
                 </>
               ) : isWink ? (
                 <>
-                  {/* Iconic Gambar 1 wink: round left eye + "<" right wink + happy coral smile */}
                   <ellipse cx="39.5" cy="47.5" rx="3.4" ry="4.8" fill="var(--mascot-eye)" />
                   <path
                     d="M 64.5 44.5 L 57.5 48 L 64.5 51.5"
@@ -663,7 +840,58 @@ export function BlayMascot3D({
             </g>
           </g>
 
-          {/* Props & Floating Effects matching Gambar 1 */}
+          {/* Umbrella prop when Rainy */}
+          {isRainy ? (
+            <g>
+              <line
+                x1="82"
+                y1="14"
+                x2="82"
+                y2="56"
+                stroke="var(--mascot-outline)"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+              <path
+                d="M 55 18 C 58 3, 96 3, 99 18 Q 88 14 77 18 Q 66 14 55 18 Z"
+                fill="var(--mascot-umbrella)"
+                stroke="var(--mascot-outline)"
+                strokeWidth="2.1"
+                strokeLinejoin="round"
+              />
+              <circle cx="14" cy="22" r="2.2" fill="var(--mascot-raindrop)" />
+              <circle cx="9" cy="34" r="1.8" fill="var(--mascot-raindrop)" />
+            </g>
+          ) : null}
+
+          {/* Sweat drop prop for High CPU */}
+          {isHighCpu ? (
+            <path
+              d="M 80 28 C 80 28 85 35 85 38.5 A 5 5 0 1 1 75 38.5 C 75 35 80 28 80 28 Z"
+              fill="var(--mascot-raindrop)"
+              stroke="var(--mascot-outline)"
+              strokeWidth="1.6"
+            />
+          ) : null}
+
+          {/* Low battery mini badge */}
+          {isLowBattery ? (
+            <g>
+              <rect
+                x="70"
+                y="14"
+                width="20"
+                height="11"
+                rx="2.5"
+                fill="var(--surface-base)"
+                stroke="var(--danger)"
+                strokeWidth="1.8"
+              />
+              <rect x="90" y="17.5" width="2.5" height="4" rx="1" fill="var(--danger)" />
+              <rect x="72.5" y="16.5" width="4.5" height="6" rx="1" fill="var(--danger)" />
+            </g>
+          ) : null}
+
           {isLove ? (
             <path
               className="mascot-heart-beat"
@@ -696,7 +924,7 @@ export function BlayMascot3D({
             </g>
           ) : null}
 
-          {isCelebrating || isCool ? (
+          {isCelebrating || isCool || isExcited ? (
             <g className="mascot-spark-pop">
               <line
                 x1="8"
@@ -754,35 +982,17 @@ export function BlayMascot3D({
           ) : null}
 
           {isAnnoyed ? (
-            <text
-              x="81"
-              y="26"
-              fontSize="16"
-              fontWeight="800"
-              fill="var(--warn)"
-            >
+            <text x="81" y="26" fontSize="16" fontWeight="800" fill="var(--warn)">
               ?
             </text>
           ) : null}
 
           {isSleeping && !breathingPhase ? (
             <g className="mascot-zzz-rise">
-              <text
-                x="74"
-                y="26"
-                fontSize="11"
-                fontWeight="800"
-                fill="var(--mascot-zzz)"
-              >
+              <text x="74" y="26" fontSize="11" fontWeight="800" fill="var(--mascot-zzz)">
                 Z
               </text>
-              <text
-                x="82"
-                y="18"
-                fontSize="14"
-                fontWeight="800"
-                fill="var(--mascot-zzz)"
-              >
+              <text x="82" y="18" fontSize="14" fontWeight="800" fill="var(--mascot-zzz)">
                 z
               </text>
             </g>
@@ -790,7 +1000,6 @@ export function BlayMascot3D({
 
           {isCoffee ? (
             <g>
-              {/* Steaming coffee mug prop inspired by Gambar 1 */}
               <path
                 className="mascot-steam"
                 d="M 76 53 Q 78 49 76 45 M 82 52 Q 84 48 82 44"

@@ -1,4 +1,5 @@
 pub mod capability;
+pub mod companion;
 pub mod sensor;
 pub mod settings;
 pub mod telemetry;

@@ -45,7 +45,7 @@ interface Capability {
 }
 
 const CONFIG = readJson<TauriConfig>("src-tauri/tauri.conf.json");
-const CAPABILITY_FILES = ["main.json", "widget.json", "relax.json"];
+const CAPABILITY_FILES = ["main.json", "widget.json", "relax.json", "pet.json"];
 
 describe("desktop security contract", () => {
   it("uses the agreed bundle identifier and creates windows lazily from Rust", () => {

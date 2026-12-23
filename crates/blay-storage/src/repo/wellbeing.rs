@@ -443,6 +443,11 @@ fn parse_kind(value: &str) -> Result<NotificationKind, StorageError> {
         "storage" => Ok(NotificationKind::Storage),
         "battery" => Ok(NotificationKind::Battery),
         "system" => Ok(NotificationKind::System),
+        "weather" => Ok(NotificationKind::Weather),
+        "prayer" => Ok(NotificationKind::Prayer),
+        "reminder" => Ok(NotificationKind::Reminder),
+        "developer" => Ok(NotificationKind::Developer),
+        "focus" => Ok(NotificationKind::Focus),
         other => Err(StorageError::InvalidWellbeing(format!(
             "unknown notification kind {other:?}"
         ))),

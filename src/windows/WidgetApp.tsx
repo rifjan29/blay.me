@@ -9,6 +9,8 @@ import {
   Maximize2,
   MessageCircle,
   Minus,
+  PanelRightClose,
+  PanelRightOpen,
   Pause,
   Play,
   SlidersHorizontal,
@@ -37,6 +39,10 @@ import {
 } from "../components/ui/BlayMascot3D";
 import { Sparkline } from "../components/ui/Sparkline";
 import {
+  CompanionPanel,
+  type CompanionTabId,
+} from "../features/companion/CompanionPanel";
+import {
   AmbientAudioEngine,
   DEFAULT_SOUNDSCAPE,
   SOUNDSCAPES,
@@ -53,6 +59,7 @@ import {
   thermalHottest,
   type Reading,
 } from "../features/telemetry/reading";
+import { useCompanion } from "../hooks/useCompanion";
 import { useTelemetry } from "../hooks/useTelemetry";
 import {
   WIDGET_OPACITY_MAX,
@@ -79,6 +86,7 @@ import { focusStart, focusStop } from "../lib/ipc/commands";
 import { errorMessage } from "../lib/ipc/errors";
 import { listenWellbeingUpdate } from "../lib/ipc/events";
 import type {
+  CompanionAlertEvent,
   Language,
   TelemetryUpdateDto,
   WellbeingStateDto,
@@ -472,6 +480,7 @@ export function WidgetApp({
     setWidth,
     setOpacityPercent,
     toggleAlwaysOnTop,
+    setWidgetExpanded,
   } = useWindowManager(initialGeometry);
   const [wellbeing, setWellbeing] = useState<WellbeingStateDto | null>(
     initialWellbeing ?? null,
@@ -479,6 +488,8 @@ export function WidgetApp({
   const [focusBusy, setFocusBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelTab, setPanelTab] = useState<CompanionTabId>("overview");
   const [pokeLine, setPokeLine] = useState<string | null>(null);
   const [forcedReaction, setForcedReaction] = useState<MascotReaction | null>(
     null,
@@ -789,6 +800,41 @@ export function WidgetApp({
     [],
   );
 
+  const handleCompanionAlert = useCallback(
+    (alert: CompanionAlertEvent) => {
+      showBubbleMessage(`${alert.title} — ${alert.body}`, {
+        reaction: alert.kind === "focus" ? "celebrate" : undefined,
+        durationMs: 6000,
+      });
+      if (alert.playAzan) {
+        soundEffects.play("prayer_azan");
+      } else if (alert.withSound) {
+        soundEffects.play(alert.kind === "focus" ? "focus_done" : "alert");
+      }
+    },
+    [showBubbleMessage],
+  );
+
+  const companionCtrl = useCompanion(handleCompanionAlert);
+  const activityMode = companionCtrl.state?.config.activityMode ?? "santai";
+
+  const setDrawerExpanded = useCallback(
+    (next: boolean, tab?: CompanionTabId) => {
+      if (tab) setPanelTab(tab);
+      setPanelOpen(next);
+      setWidgetExpanded(next);
+    },
+    [setWidgetExpanded],
+  );
+
+  const toggleDrawer = useCallback(() => {
+    setPanelOpen((prev) => {
+      const next = !prev;
+      setWidgetExpanded(next);
+      return next;
+    });
+  }, [setWidgetExpanded]);
+
   const handleMascotPoke = useCallback(
     (reaction: MascotReaction, pokeCount: number) => {
       soundEffects.play(reaction);
@@ -803,11 +849,13 @@ export function WidgetApp({
               )
             : pokes[reaction];
       showBubbleMessage(line, { durationMs: 3400 });
+      toggleDrawer();
     },
     [
       companion.coffeeToday,
       companion.userNickname,
       showBubbleMessage,
+      toggleDrawer,
       w.companion.reactions,
       w.mascotPokes,
     ],
@@ -931,9 +979,13 @@ export function WidgetApp({
       setFocusBusy(true);
       setLocalError(null);
       try {
-        const wasActive = Boolean(wellbeing?.focus.active);
+        const wasActive =
+          Boolean(wellbeing?.focus.active) || activityMode === "fokus";
         const next = wasActive ? await focusStop() : await focusStart();
         setWellbeing(next);
+        if (companionCtrl.state) {
+          await companionCtrl.setMode(wasActive ? "santai" : "fokus");
+        }
         if (wasActive && !next.focus.active) {
           soundEffects.play("focus_done");
           showBubbleMessage(
@@ -953,14 +1005,45 @@ export function WidgetApp({
       }
     },
     [
+      activityMode,
       companion.focusCompletedToday,
       companion.userNickname,
+      companionCtrl,
       focusBusy,
       grantCompanionBond,
       showBubbleMessage,
       w.companion.reactions,
       wellbeing?.focus.active,
     ],
+  );
+
+  const handleSelectSantaiMode = useCallback(
+    async (event: ReactMouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation();
+      if (focusBusy) return;
+      setFocusBusy(true);
+      setLocalError(null);
+      try {
+        if (wellbeing?.focus.active) {
+          const next = await focusStop();
+          setWellbeing(next);
+        }
+        if (companionCtrl.state) {
+          await companionCtrl.setMode("santai");
+        }
+        showBubbleMessage(
+          language === "id"
+            ? "Mode Santai aktif — desktop bebas normal, notifikasi kalem."
+            : "Relaxed Mode active — normal desktop, calm notifications.",
+          { reaction: "wink", durationMs: 3200 },
+        );
+      } catch (cause) {
+        setLocalError(errorMessage(cause));
+      } finally {
+        setFocusBusy(false);
+      }
+    },
+    [companionCtrl, focusBusy, language, showBubbleMessage, wellbeing?.focus.active],
   );
 
   const clearErrors = useCallback(() => {
@@ -1131,7 +1214,12 @@ export function WidgetApp({
               : q.batGood;
 
   const breakDue = Boolean(wellbeing?.breakSchedule.reminderPending);
-  const focusActive = Boolean(wellbeing?.focus.active);
+  const focusActive =
+    Boolean(wellbeing?.focus.active) || activityMode === "fokus";
+  const weatherSnap = companionCtrl.state?.config.weather.enabled
+    ? companionCtrl.state.weather
+    : null;
+  const senseMood = companionCtrl.state?.blaySense.mood ?? null;
   const remainingBreakSecs = wellbeing
     ? Math.max(
         0,
@@ -1169,17 +1257,35 @@ export function WidgetApp({
 
   const mascotMood: MascotMood = !hasLiveSample
     ? "sleeping"
-    : verdict.tone === "danger"
-      ? "danger"
-      : breakDue
-        ? "break"
-        : verdict.tone === "warn"
-          ? "warm"
-          : focusActive
-            ? "focus"
-            : wellbeing?.state === "idle"
-              ? "sleeping"
-              : "chill";
+    : wellbeing?.state === "idle" ||
+        wellbeing?.state === "locked" ||
+        wellbeing?.state === "asleep"
+      ? "sleepy"
+      : senseMood === "celebrating"
+        ? "celebrating"
+        : !isCharging &&
+            batteryRaw.status === "available" &&
+            batteryRaw.value <= 20
+          ? "low_battery"
+          : verdict.tone === "danger"
+            ? tempRaw.status === "available" && tempRaw.value >= 84
+              ? "danger"
+              : ramRaw.status === "available" && ramRaw.value >= 90
+                ? "high_ram"
+                : cpuRaw.status === "available" && cpuRaw.value >= 88
+                  ? "high_cpu"
+                  : "danger"
+            : breakDue
+              ? "break_time"
+              : verdict.tone === "warn"
+                ? "concerned"
+                : focusActive
+                  ? "focus"
+                  : weatherSnap?.isRainingNow || weatherSnap?.rainApproaching
+                    ? "rainy"
+                    : senseMood === "excited"
+                      ? "excited"
+                      : "chill";
 
   // Play one gentle chime (rate-limited by a 5-min cooldown) when transitioning
   // into a critical thermal/battery/load state or break-due state.
@@ -1316,10 +1422,12 @@ export function WidgetApp({
       aria-label={w.ariaLabel}
       data-composited={transparencySupported ? "true" : "false"}
       data-tone={verdict.tone}
-      className="blay-widget relative flex h-screen w-screen select-none flex-col overflow-hidden px-3.5 py-2.5"
+      data-expanded={panelOpen ? "true" : "false"}
+      className="blay-widget relative flex h-screen w-screen select-none flex-row overflow-hidden px-3.5 py-2.5"
       style={{ opacity: transparencySupported ? geometry.opacity : 1 }}
     >
-      {optionsOpen ? null : (
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      {optionsOpen || panelOpen ? null : (
         <div
           aria-hidden="true"
           data-testid="widget-resize-handle"
@@ -1395,6 +1503,25 @@ export function WidgetApp({
                   <Volume2 aria-hidden="true" size={14} />
                 ) : (
                   <VolumeX aria-hidden="true" size={14} />
+                )}
+              </WidgetIconButton>
+              <WidgetIconButton
+                label={
+                  panelOpen
+                    ? language === "id"
+                      ? "Tutup Panel Companion"
+                      : "Close Companion Panel"
+                    : language === "id"
+                      ? "Buka Panel Companion"
+                      : "Open Companion Panel"
+                }
+                highlight={panelOpen}
+                onClick={toggleDrawer}
+              >
+                {panelOpen ? (
+                  <PanelRightClose aria-hidden="true" size={14} />
+                ) : (
+                  <PanelRightOpen aria-hidden="true" size={14} />
                 )}
               </WidgetIconButton>
               <WidgetIconButton label={w.expand} onClick={openDashboard}>
@@ -1929,40 +2056,83 @@ export function WidgetApp({
                 >
                   {breakDue
                     ? w.breakDueShort
-                    : focusActive && wellbeing
-                      ? w.focusActive(formatCountdown(wellbeing.focus.activeSeconds))
+                    : focusActive
+                      ? companionCtrl.state &&
+                        companionCtrl.state.pomodoro.phase !== "idle"
+                        ? w.focusActive(
+                            formatCountdown(companionCtrl.pomodoroRemainingSecs),
+                          )
+                        : wellbeing
+                          ? w.focusActive(
+                              formatCountdown(wellbeing.focus.activeSeconds),
+                            )
+                          : w.focusStart
                       : wellbeing?.trackingEnabled
-                        ? w.breakIn(formatHoursMinutes(remainingBreakSecs, language))
+                        ? w.breakIn(
+                            formatHoursMinutes(remainingBreakSecs, language),
+                          )
                         : w.paused}
                 </div>
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
                 disabled={focusBusy}
+                aria-pressed={focusActive}
                 aria-label={focusActive ? w.focusStop : w.focusStart}
                 onPointerDown={(event) => event.stopPropagation()}
                 onMouseDown={(event) => event.stopPropagation()}
                 onClick={(event) => void handleToggleFocus(event)}
                 className={[
-                  "inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition",
+                  "inline-flex min-h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition",
                   focusActive
-                    ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                    ? "border-[var(--accent-border)] bg-[var(--accent)] text-[var(--accent-text)]"
                     : "border-[var(--border-strong-color)] bg-[var(--surface-tile)] text-[var(--text-secondary)] hover:bg-[var(--surface-tile-hover)] hover:text-[var(--text-primary)]",
                 ].join(" ")}
               >
                 {focusActive ? (
-                  <Square aria-hidden="true" size={11} />
+                  <Square aria-hidden="true" size={10} />
                 ) : (
-                  <Flame aria-hidden="true" size={12} />
+                  <Flame aria-hidden="true" size={11} />
                 )}
                 {focusActive ? w.focusStop : w.focusStart}
               </button>
               <button
                 type="button"
-                aria-label={breakDue ? w.relaxBreakDue : w.relax}
+                disabled={focusBusy}
+                aria-pressed={!focusActive}
+                aria-label={language === "id" ? "Mode Santai" : "Relaxed Mode"}
+                onPointerDown={(event) => event.stopPropagation()}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={(event) => void handleSelectSantaiMode(event)}
+                className={[
+                  "inline-flex min-h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition",
+                  !focusActive
+                    ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                    : "border-[var(--border-strong-color)] bg-[var(--surface-tile)] text-[var(--text-secondary)] hover:bg-[var(--surface-tile-hover)] hover:text-[var(--text-primary)]",
+                ].join(" ")}
+              >
+                <Wind aria-hidden="true" size={11} />
+                {w.relaxShort}
+              </button>
+              <button
+                type="button"
+                aria-label={
+                  breakDue
+                    ? w.relaxBreakDue
+                    : language === "id"
+                      ? "Buka Ruang Rehat"
+                      : "Open Break Sanctuary"
+                }
+                title={
+                  breakDue
+                    ? w.relaxBreakDue
+                    : language === "id"
+                      ? "Ruang Rehat (layar penuh opsional)"
+                      : "Break Sanctuary (optional fullscreen)"
+                }
                 onPointerDown={(event) => event.stopPropagation()}
                 onMouseDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
@@ -1970,19 +2140,30 @@ export function WidgetApp({
                   openRelax();
                 }}
                 className={[
-                  "inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition",
+                  "grid h-8 w-8 shrink-0 place-items-center rounded-lg border transition",
                   breakDue
                     ? "border-[var(--accent-border)] bg-[var(--accent)] text-[var(--accent-text)]"
-                    : "border-[var(--border-strong-color)] bg-[var(--surface-tile)] text-[var(--text-secondary)] hover:bg-[var(--surface-tile-hover)] hover:text-[var(--text-primary)]",
+                    : "border-[var(--border-color)] bg-[var(--surface-tile)] text-[var(--text-secondary)] hover:bg-[var(--surface-tile-hover)] hover:text-[var(--text-primary)]",
                 ].join(" ")}
               >
                 <Coffee aria-hidden="true" size={12} />
-                {w.relaxShort}
               </button>
             </div>
           </div>
         </div>
       )}
+      </div>
+
+      {panelOpen ? (
+        <CompanionPanel
+          companion={companionCtrl}
+          language={language}
+          activeTab={panelTab}
+          onSelectTab={setPanelTab}
+          onClose={() => setDrawerExpanded(false)}
+          onOpenRelax={openRelax}
+        />
+      ) : null}
 
       {alertMessage ? (
         <div

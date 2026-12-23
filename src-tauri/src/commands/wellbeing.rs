@@ -33,7 +33,7 @@ pub fn wellbeing_start_break(
     window: WebviewWindow,
     runtime: State<'_, WellbeingRuntime>,
 ) -> Result<BreakStartedDto, AppError> {
-    ensure_window(&window, &[WindowKind::Main])?;
+    ensure_window(&window, &[WindowKind::Main, WindowKind::Widget])?;
     runtime.start_break()
 }
 
@@ -43,7 +43,7 @@ pub fn wellbeing_snooze(
     window: WebviewWindow,
     runtime: State<'_, WellbeingRuntime>,
 ) -> Result<WellbeingStateDto, AppError> {
-    ensure_window(&window, &[WindowKind::Main])?;
+    ensure_window(&window, &[WindowKind::Main, WindowKind::Widget])?;
     runtime.snooze()
 }
 
@@ -53,7 +53,7 @@ pub fn wellbeing_dismiss(
     window: WebviewWindow,
     runtime: State<'_, WellbeingRuntime>,
 ) -> Result<WellbeingStateDto, AppError> {
-    ensure_window(&window, &[WindowKind::Main])?;
+    ensure_window(&window, &[WindowKind::Main, WindowKind::Widget])?;
     runtime.dismiss()
 }
 

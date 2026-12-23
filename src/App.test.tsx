@@ -45,38 +45,48 @@ const mocks = vi.hoisted(() => ({
   listenWellbeingUpdate: vi.fn(),
   listenAppToast: vi.fn(),
   listenHealthUpdate: vi.fn(),
+  listenCompanionUpdate: vi.fn(),
+  listenCompanionAlert: vi.fn(),
+  fetchCompanionState: vi.fn(),
+  widgetSetExpanded: vi.fn(),
 }));
 
-vi.mock("./lib/ipc/commands", () => ({
-  isTauriRuntime: () => true,
-  fetchBootstrap: mocks.fetchBootstrap,
-  fetchTelemetry: mocks.fetchTelemetry,
-  fetchSettings: mocks.fetchSettings,
-  updateSetting: mocks.updateSetting,
-  setTheme: mocks.setTheme,
-  setThemeSelection: mocks.setThemeSelection,
-  fetchThemeFollowsSystem: mocks.fetchThemeFollowsSystem,
-  windowCommand: mocks.windowCommand,
-  widgetSetGeometry: mocks.widgetSetGeometry,
-  testNotification: mocks.testNotification,
-  fetchWellbeingState: mocks.fetchWellbeingState,
-  startBreak: mocks.startBreak,
-  snoozeBreak: mocks.snoozeBreak,
-  dismissBreak: mocks.dismissBreak,
-  deleteWellbeingHistory: mocks.deleteWellbeingHistory,
-  focusStart: mocks.focusStart,
-  focusStop: mocks.focusStop,
-  relaxSessionStart: mocks.relaxSessionStart,
-  relaxSessionFinish: mocks.relaxSessionFinish,
-  relaxSetVolume: mocks.relaxSetVolume,
-  fetchHealthEvaluation: mocks.fetchHealthEvaluation,
-  deleteMetricsHistory: mocks.deleteMetricsHistory,
-  deleteNotificationHistory: mocks.deleteNotificationHistory,
-  deleteAllHistory: mocks.deleteAllHistory,
-  createBackup: mocks.createBackup,
-  listBackups: mocks.listBackups,
-  restoreBackup: mocks.restoreBackup,
-}));
+vi.mock("./lib/ipc/commands", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./lib/ipc/commands")>();
+  return {
+    ...actual,
+    isTauriRuntime: () => true,
+    fetchBootstrap: mocks.fetchBootstrap,
+    fetchTelemetry: mocks.fetchTelemetry,
+    fetchSettings: mocks.fetchSettings,
+    updateSetting: mocks.updateSetting,
+    setTheme: mocks.setTheme,
+    setThemeSelection: mocks.setThemeSelection,
+    fetchThemeFollowsSystem: mocks.fetchThemeFollowsSystem,
+    windowCommand: mocks.windowCommand,
+    widgetSetGeometry: mocks.widgetSetGeometry,
+    widgetSetExpanded: mocks.widgetSetExpanded,
+    testNotification: mocks.testNotification,
+    fetchWellbeingState: mocks.fetchWellbeingState,
+    startBreak: mocks.startBreak,
+    snoozeBreak: mocks.snoozeBreak,
+    dismissBreak: mocks.dismissBreak,
+    deleteWellbeingHistory: mocks.deleteWellbeingHistory,
+    focusStart: mocks.focusStart,
+    focusStop: mocks.focusStop,
+    relaxSessionStart: mocks.relaxSessionStart,
+    relaxSessionFinish: mocks.relaxSessionFinish,
+    relaxSetVolume: mocks.relaxSetVolume,
+    fetchHealthEvaluation: mocks.fetchHealthEvaluation,
+    deleteMetricsHistory: mocks.deleteMetricsHistory,
+    deleteNotificationHistory: mocks.deleteNotificationHistory,
+    deleteAllHistory: mocks.deleteAllHistory,
+    createBackup: mocks.createBackup,
+    listBackups: mocks.listBackups,
+    restoreBackup: mocks.restoreBackup,
+    fetchCompanionState: mocks.fetchCompanionState,
+  };
+});
 
 vi.mock("./lib/ipc/events", () => ({
   listenSettingsChanged: mocks.listenSettingsChanged,
@@ -87,6 +97,8 @@ vi.mock("./lib/ipc/events", () => ({
   listenWellbeingUpdate: mocks.listenWellbeingUpdate,
   listenAppToast: mocks.listenAppToast,
   listenHealthUpdate: mocks.listenHealthUpdate,
+  listenCompanionUpdate: mocks.listenCompanionUpdate,
+  listenCompanionAlert: mocks.listenCompanionAlert,
 }));
 
 function resetMocks() {
@@ -102,9 +114,13 @@ function resetMocks() {
     mocks.listenWellbeingUpdate,
     mocks.listenAppToast,
     mocks.listenHealthUpdate,
+    mocks.listenCompanionUpdate,
+    mocks.listenCompanionAlert,
   ]) {
     mock.mockResolvedValue(() => {});
   }
+  mocks.fetchCompanionState.mockRejectedValue(new Error("test-no-companion"));
+  mocks.widgetSetExpanded.mockResolvedValue(true);
   mocks.fetchTelemetry.mockResolvedValue(EMPTY_TELEMETRY);
   mocks.fetchHealthEvaluation.mockResolvedValue(SAMPLE_HEALTH);
   mocks.listBackups.mockResolvedValue([]);

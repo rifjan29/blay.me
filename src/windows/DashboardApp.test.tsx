@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   windowCommand: vi.fn(),
   widgetSetGeometry: vi.fn(),
   testNotification: vi.fn(),
+  petResetPosition: vi.fn(),
   fetchWellbeingState: vi.fn(),
   startBreak: vi.fn(),
   snoozeBreak: vi.fn(),
@@ -67,6 +68,7 @@ vi.mock("../lib/ipc/commands", () => ({
   windowCommand: mocks.windowCommand,
   widgetSetGeometry: mocks.widgetSetGeometry,
   testNotification: mocks.testNotification,
+  petResetPosition: mocks.petResetPosition,
   fetchWellbeingState: mocks.fetchWellbeingState,
   startBreak: mocks.startBreak,
   snoozeBreak: mocks.snoozeBreak,
@@ -325,7 +327,7 @@ describe("DashboardApp", () => {
     });
   });
 
-  it("switches live to any of the nine color and surface combinations", async () => {
+  it("switches live to any of the twelve built-in themes", async () => {
     mocks.setThemeSelection.mockImplementation(
       async (themeId: string) => ({
         themeId,
@@ -342,10 +344,10 @@ describe("DashboardApp", () => {
     const appearance = screen.getByRole("region", { name: "Tampilan" });
     const presets = within(appearance).getByRole("group", { name: "Tampilan" });
     const all = within(appearance).getByRole("group", {
-      name: "Semua 9 kombinasi · warna × gaya",
+      name: "Semua 12 tema · warna × gaya",
     });
-    expect(within(presets).getAllByRole("button")).toHaveLength(3);
-    expect(within(all).getAllByRole("button")).toHaveLength(9);
+    expect(within(presets).getAllByRole("button")).toHaveLength(6);
+    expect(within(all).getAllByRole("button")).toHaveLength(12);
 
     fireEvent.click(within(all).getByRole("button", { name: /Neon Clay/i }));
 
@@ -582,6 +584,71 @@ describe("DashboardApp", () => {
     await waitFor(() =>
       expect(mocks.updateSetting).toHaveBeenCalledWith("relaxVolume", 0.8),
     );
+  });
+
+  it("edits desktop pet settings and resets mascot position", async () => {
+    mocks.petResetPosition.mockResolvedValue({
+      x: 1760,
+      y: 920,
+      width: 128,
+      height: 128,
+      scaleFactor: 1,
+      monitorName: "eDP-1",
+      monitors: [],
+      positioningSupported: true,
+      cursorTrackingSupported: true,
+    });
+    mocks.updateSetting.mockImplementation(async (key: string, value: unknown) => {
+      const next: SettingsDto = structuredClone(DEFAULT_SETTINGS);
+      if (key === "desktopPetEnabled") {
+        next.desktopPet.enabled = Boolean(value);
+      }
+      if (key === "petRoamingSpeed") {
+        next.desktopPet.roamingSpeed = Number(value);
+      }
+      if (key === "petQuietHoursStartMin") {
+        next.desktopPet.quietHoursStartMin = Number(value);
+      }
+      return next;
+    });
+    renderDashboard();
+    fireEvent.click(screen.getAllByRole("button", { name: "Pengaturan" })[0]);
+
+    const region = screen.getByRole("region", { name: "Maskot desktop" });
+    fireEvent.click(
+      within(region).getByRole("switch", { name: "Aktifkan maskot desktop" }),
+    );
+    await waitFor(() =>
+      expect(mocks.updateSetting).toHaveBeenCalledWith(
+        "desktopPetEnabled",
+        false,
+      ),
+    );
+
+    const speed = within(region).getByRole("slider", {
+      name: "Kecepatan jalan-jalan",
+    });
+    fireEvent.change(speed, { target: { value: "1.5" } });
+    await waitFor(() =>
+      expect(mocks.updateSetting).toHaveBeenCalledWith("petRoamingSpeed", 1.5),
+    );
+
+    const start = within(region).getByLabelText("Mulai");
+    fireEvent.change(start, { target: { value: "23:00" } });
+    await waitFor(() =>
+      expect(mocks.updateSetting).toHaveBeenCalledWith(
+        "petQuietHoursStartMin",
+        1380,
+      ),
+    );
+
+    fireEvent.click(
+      within(region).getByRole("button", { name: "Reset posisi maskot" }),
+    );
+    await waitFor(() => expect(mocks.petResetPosition).toHaveBeenCalled());
+    expect(
+      await within(region).findByText("Posisi maskot dikembalikan."),
+    ).toBeInTheDocument();
   });
 
   it("renders health score, per-dimension breakdown, coverage, and disclaimer", async () => {

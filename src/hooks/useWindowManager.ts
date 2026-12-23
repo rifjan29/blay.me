@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { widgetSetGeometry, windowCommand } from "../lib/ipc/commands";
+import {
+  widgetSetExpanded,
+  widgetSetGeometry,
+  windowCommand,
+} from "../lib/ipc/commands";
 import { errorMessage } from "../lib/ipc/errors";
 import { listenSettingsChanged, listenWindowState } from "../lib/ipc/events";
 import type {
@@ -54,6 +58,7 @@ export interface WindowManagerState {
   setOpacityPercent: (percent: number) => void;
   setAlwaysOnTop: (enabled: boolean) => void;
   toggleAlwaysOnTop: () => void;
+  setWidgetExpanded: (expanded: boolean) => void;
 }
 
 /**
@@ -168,6 +173,17 @@ export function useWindowManager(
     setAlwaysOnTop(!geometry.alwaysOnTop);
   }, [geometry.alwaysOnTop, setAlwaysOnTop]);
 
+  const setWidgetExpanded = useCallback(
+    (expanded: boolean) => {
+      void run("expand", async () => {
+        if (typeof widgetSetExpanded === "function") {
+          await widgetSetExpanded(expanded);
+        }
+      });
+    },
+    [run],
+  );
+
   return {
     geometry,
     windowState,
@@ -187,5 +203,6 @@ export function useWindowManager(
     setOpacityPercent,
     setAlwaysOnTop,
     toggleAlwaysOnTop,
+    setWidgetExpanded,
   };
 }

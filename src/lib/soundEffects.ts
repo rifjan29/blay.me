@@ -34,7 +34,8 @@ export type SoundCue =
   | "level_up"
   | "focus_start"
   | "focus_stop"
-  | "alert";
+  | "alert"
+  | "prayer_azan";
 
 const STORAGE_KEY = "blay.sound.sfxEnabled";
 const ALERT_COOLDOWN_MS = 5 * 60 * 1000;
@@ -103,7 +104,10 @@ interface ChimeStep {
   gain: number;
 }
 
-const CHIME_RECIPES: Record<"up" | "down" | "warm" | "alert", ReadonlyArray<ChimeStep>> = {
+const CHIME_RECIPES: Record<
+  "up" | "down" | "warm" | "alert" | "azan",
+  ReadonlyArray<ChimeStep>
+> = {
   up: [
     { type: "sine", fromHz: 523.25, startOffsetSec: 0, durationSec: 0.14, gain: 0.65 },
     { type: "sine", fromHz: 783.99, startOffsetSec: 0.12, durationSec: 0.22, gain: 0.6 },
@@ -120,10 +124,18 @@ const CHIME_RECIPES: Record<"up" | "down" | "warm" | "alert", ReadonlyArray<Chim
     { type: "sine", fromHz: 659.25, startOffsetSec: 0, durationSec: 0.16, gain: 0.55 },
     { type: "sine", fromHz: 523.25, startOffsetSec: 0.18, durationSec: 0.24, gain: 0.5 },
   ],
+  azan: [
+    { type: "sine", fromHz: 392.0, startOffsetSec: 0, durationSec: 0.35, gain: 0.5 },
+    { type: "sine", fromHz: 440.0, startOffsetSec: 0.34, durationSec: 0.42, gain: 0.55 },
+    { type: "sine", fromHz: 523.25, startOffsetSec: 0.74, durationSec: 0.55, gain: 0.5 },
+    { type: "sine", fromHz: 440.0, startOffsetSec: 1.28, durationSec: 0.65, gain: 0.45 },
+  ],
 };
 
 function fallbackChimeFor(cue: SoundCue): keyof typeof CHIME_RECIPES {
   switch (cue) {
+    case "prayer_azan":
+      return "azan";
     case "focus_stop":
     case "breathe_out":
     case "mood_dizzy":

@@ -16,8 +16,8 @@ use blay_core::model::settings::{
     WIDGET_WIDTH_MIN,
 };
 use blay_core::model::window::{
-    resolve_main_rect, resolve_widget_rect, HiddenReasons, HideReason, MonitorInfo, PhysicalRect,
-    SavedWindowState,
+    resolve_main_rect, resolve_pet_position, resolve_widget_rect, HiddenReasons, HideReason,
+    MonitorInfo, PhysicalRect, SavedWindowState, PET_MIN_VISIBLE_LOGICAL, PET_WINDOW_SIZE_LOGICAL,
 };
 use blay_core::ports::ForegroundMonitor;
 use blay_core::time::unix_now;
@@ -33,19 +33,32 @@ use tauri_runtime::ResizeDirection;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::ipc::dto::{hide_reason_str, WidgetGeometryDto};
+use crate::ipc::dto::{
+    hide_reason_str, MonitorDto, PetCursorEvent, PetGeometryDto, PetMoveResultDto,
+    WidgetGeometryDto,
+};
 use crate::ipc::error::AppError;
 
 const GEOMETRY_SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
-const BACKGROUND_TICK: Duration = Duration::from_millis(250);
+const BACKGROUND_TICK: Duration = Duration::from_millis(500);
 const FULLSCREEN_POLL_INTERVAL: Duration = Duration::from_millis(500);
-const MONITOR_POLL_INTERVAL: Duration = Duration::from_secs(3);
+const MONITOR_POLL_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Compact "pill" the widget collapses into when the user hides it. Keeping a
 /// small clickable pill on screen means the widget can always be restored,
 /// even on desktops without a system tray (e.g. GNOME without AppIndicator).
 const WIDGET_PILL_WIDTH_LOGICAL: f64 = 176.0;
 const WIDGET_PILL_HEIGHT_LOGICAL: f64 = 40.0;
+/// Additional logical width added on the right when the side-by-side
+/// Companion drawer is expanded (Opsi A).
+const WIDGET_DRAWER_WIDTH_LOGICAL: f64 = 360.0;
+const WIDGET_EXPANDED_HEIGHT_LOGICAL: f64 = 440.0;
+const WIDGET_EXPANDED_MAX_WIDTH: f64 = WIDGET_WIDTH_MAX + WIDGET_DRAWER_WIDTH_LOGICAL;
+/// Horizontal transparent runway used on Wayland (where the compositor ignores
+/// `set_position`) so the mascot visibly walks in, acts, walks out, and hides.
+const PET_RUNWAY_WIDTH_WAYLAND_LOGICAL: f64 = 340.0;
+const PET_RUNWAY_HEIGHT_WAYLAND_LOGICAL: f64 = 132.0;
+const PET_REST_MAX_MS: u64 = 3_600_000;
 
 /// Logical windows managed by the desktop shell. Tray is not a window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -53,16 +66,18 @@ pub enum WindowLabel {
     Main,
     Widget,
     Relax,
+    Pet,
 }
 
 impl WindowLabel {
-    pub const ALL: [Self; 3] = [Self::Main, Self::Widget, Self::Relax];
+    pub const ALL: [Self; 4] = [Self::Main, Self::Widget, Self::Relax, Self::Pet];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Main => "main",
             Self::Widget => "widget",
             Self::Relax => "relax",
+            Self::Pet => "pet",
         }
     }
 
@@ -71,6 +86,7 @@ impl WindowLabel {
             WindowKind::Main => Self::Main,
             WindowKind::Widget => Self::Widget,
             WindowKind::Relax => Self::Relax,
+            WindowKind::Pet => Self::Pet,
         }
     }
 
@@ -79,6 +95,7 @@ impl WindowLabel {
             "main" => Some(Self::Main),
             "widget" => Some(Self::Widget),
             "relax" => Some(Self::Relax),
+            "pet" => Some(Self::Pet),
             _ => None,
         }
     }
@@ -108,8 +125,11 @@ pub struct WindowStateEvent {
     pub widget_hidden_reasons: Vec<&'static str>,
     pub widget_visible: bool,
     pub widget_collapsed: bool,
+    pub widget_expanded: bool,
     pub main_visible: bool,
     pub relax_visible: bool,
+    pub pet_visible: bool,
+    pub pet_hidden_reasons: Vec<&'static str>,
 }
 
 struct WindowEntry {
@@ -130,6 +150,8 @@ struct WindowManagerInner {
     /// The widget is shown as the compact pill instead of the full card
     /// (used only when the desktop lacks a system tray / top-bar indicator).
     widget_collapsed: bool,
+    /// The side-by-side Companion drawer is open alongside the compact widget.
+    widget_expanded: bool,
     /// The user minimized the widget to the native system tray / top bar so
     /// zero floating windows obstruct other desktop applications.
     widget_manually_hidden: bool,
@@ -145,6 +167,19 @@ struct WindowManagerInner {
     last_monitor_poll: Option<Instant>,
     /// View requested for the next lazy dashboard creation (from the tray).
     pending_main_view: Option<String>,
+    /// Desktop-pet interaction state: while the user drags or pets the
+    /// mascot we keep the window interactive even if the pointer leaves the
+    /// hitbox. Otherwise the window is click-through unless the cursor is
+    /// intentionally over the mascot.
+    pet_pointer_capture: bool,
+    pet_ignore_cursor: bool,
+    pet_peeking: bool,
+    /// True after the pet finishes walking off-stage and hides until the next
+    /// scheduled cameo or alert wake-up.
+    pet_resting_hidden: bool,
+    pet_resting_until: Option<Instant>,
+    last_pet_cursor: Option<(i32, i32, bool)>,
+    cursor_tracking_supported: bool,
 }
 
 /// Cloneable handle shared with tray callbacks, commands, and background tasks.
@@ -179,7 +214,7 @@ impl WindowManager {
     /// until `initialize` or an explicit command asks for one.
     pub fn new(app: AppHandle, db_client: DbClient, settings: AppSettings) -> Self {
         let mut saved = HashMap::new();
-        for label in [WindowLabel::Main, WindowLabel::Widget] {
+        for label in [WindowLabel::Main, WindowLabel::Widget, WindowLabel::Pet] {
             let key = label.as_str();
             match db_client.call(move |conn| get_window_state(conn, key)) {
                 Ok(Some(state)) => {
@@ -202,6 +237,7 @@ impl WindowManager {
                 windows: HashMap::new(),
                 saved,
                 widget_collapsed: false,
+                widget_expanded: false,
                 widget_manually_hidden: false,
                 fullscreen_active: false,
                 foreground_monitor: blay_platform::foreground_monitor(),
@@ -212,6 +248,13 @@ impl WindowManager {
                 last_fullscreen_poll: None,
                 last_monitor_poll: Some(Instant::now()),
                 pending_main_view: None,
+                pet_pointer_capture: false,
+                pet_ignore_cursor: true,
+                pet_peeking: false,
+                pet_resting_hidden: false,
+                pet_resting_until: None,
+                last_pet_cursor: None,
+                cursor_tracking_supported: blay_platform::cursor_tracking_supported(),
             })),
             pending: Arc::new(Mutex::new(HashMap::new())),
             maintenance_in_flight: Arc::new(AtomicBool::new(false)),
@@ -270,6 +313,7 @@ impl WindowManager {
         );
         inner.monitors = monitors;
         self.reposition_windows_for_monitors(&mut inner);
+        self.emit_window_state(&inner);
     }
 
     /// Moves open windows back onto an attached monitor after a hotplug or
@@ -299,11 +343,12 @@ impl WindowManager {
         let widget_saved = inner.saved.get(&WindowLabel::Widget).cloned();
         if inner.windows.contains_key(&WindowLabel::Widget) {
             let collapsed = inner.widget_collapsed;
+            let expanded = inner.widget_expanded;
             let rect = Self::widget_rect(inner, collapsed);
             if let Some(entry) = inner.windows.get(&WindowLabel::Widget) {
                 apply_rect(&entry.window, &rect);
             }
-            let state = if collapsed {
+            let state = if collapsed || expanded {
                 let scale = rect.scale_factor.max(0.25);
                 let logical_width = widget_saved
                     .as_ref()
@@ -347,12 +392,31 @@ impl WindowManager {
                 }
             }
         }
+
+        if inner.windows.contains_key(&WindowLabel::Pet) {
+            inner.pet_peeking = false;
+            let saved = inner.saved.get(&WindowLabel::Pet).cloned();
+            let rect = Self::pet_rect_for(
+                &inner.monitors,
+                saved.as_ref(),
+                None,
+                false,
+                inner.positioning_supported,
+            );
+            if let Some(entry) = inner.windows.get(&WindowLabel::Pet) {
+                apply_rect(&entry.window, &rect);
+            }
+            let state = saved_from_rect(&rect);
+            inner.saved.insert(WindowLabel::Pet, state.clone());
+            self.persist_saved_state(WindowLabel::Pet, state);
+        }
     }
 
     /// Applies changed settings to live windows (mode, always-on-top, opacity).
     pub fn apply_settings(&self, settings: &AppSettings) {
         let mut inner = self.lock();
         let previous_mode = inner.settings.display_mode;
+        let previous_pet_enabled = inner.settings.desktop_pet.enabled;
         inner.settings = settings.clone();
 
         if let Some(entry) = inner.windows.get_mut(&WindowLabel::Widget) {
@@ -367,6 +431,28 @@ impl WindowManager {
                 }
             }
         }
+
+        let pet_always_on_top = settings.desktop_pet.always_on_top;
+        if let Some(entry) = inner.windows.get_mut(&WindowLabel::Pet) {
+            let changed = entry.always_on_top != pet_always_on_top;
+            entry.always_on_top = pet_always_on_top;
+            if changed {
+                if let Err(error) = entry.window.set_always_on_top(pet_always_on_top) {
+                    tracing::debug!(error = %error, "could not apply pet always-on-top");
+                }
+            }
+        }
+        if !settings.desktop_pet.cursor_interaction || !settings.desktop_pet.enabled {
+            inner.pet_pointer_capture = false;
+            inner.last_pet_cursor = None;
+        }
+        if !settings.desktop_pet.enabled || !previous_pet_enabled {
+            // Re-enabling the pet (or turning it off) clears any resting sleep
+            // so turning it back on immediately triggers a walk-in greeting.
+            inner.pet_resting_hidden = false;
+            inner.pet_resting_until = None;
+        }
+        Self::sync_pet_click_through(&mut inner);
 
         if previous_mode != settings.display_mode {
             tracing::info!(
@@ -517,12 +603,13 @@ impl WindowManager {
         let tray_available = blay_platform::tray_host_available();
         let (app, tray_widget_visible) = {
             let mut inner = self.lock();
-            if !inner.widget_collapsed {
+            if !inner.widget_collapsed && !inner.widget_expanded {
                 if let Some(state) = Self::state_from_window(&inner, WindowLabel::Widget) {
                     inner.saved.insert(WindowLabel::Widget, state.clone());
                     self.persist_saved_state(WindowLabel::Widget, state);
                 }
             }
+            inner.widget_expanded = false;
             if tray_available {
                 inner.widget_manually_hidden = true;
                 inner.widget_collapsed = false;
@@ -600,6 +687,34 @@ impl WindowManager {
 
     pub fn widget_collapsed(&self) -> bool {
         self.lock().widget_collapsed
+    }
+
+    pub fn widget_expanded(&self) -> bool {
+        self.lock().widget_expanded
+    }
+
+    /// Expands or collapses the side-by-side Companion drawer without losing
+    /// the user's saved compact widget width.
+    pub fn set_widget_expanded(&self, expanded: bool) -> Result<bool, AppError> {
+        let mut inner = self.lock();
+        if inner.widget_expanded == expanded {
+            return Ok(expanded);
+        }
+        if expanded && !inner.widget_collapsed {
+            if let Some(state) = Self::state_from_window(&inner, WindowLabel::Widget) {
+                inner.saved.insert(WindowLabel::Widget, state.clone());
+                self.persist_saved_state(WindowLabel::Widget, state);
+            }
+        }
+        inner.widget_expanded = expanded;
+        if expanded {
+            inner.widget_collapsed = false;
+        }
+        if let Some(entry) = inner.windows.get(&WindowLabel::Widget) {
+            Self::present_widget(&inner, &entry.window);
+        }
+        self.emit_window_state(&inner);
+        Ok(expanded)
     }
 
     fn minimize_main(&self) -> Result<(), AppError> {
@@ -698,6 +813,11 @@ impl WindowManager {
                 let _ = self.hide_widget();
                 true
             }
+            WindowLabel::Pet => {
+                // The pet has no decorations; an OS close request is treated
+                // as a hide request so the companion stays recoverable.
+                true
+            }
         }
     }
 
@@ -707,7 +827,8 @@ impl WindowManager {
         let now = Instant::now();
         let monitor = {
             let mut inner = self.lock();
-            let should_poll = inner.settings.display_mode == DisplayMode::AutoHide
+            let should_poll = (inner.settings.display_mode == DisplayMode::AutoHide
+                || inner.settings.desktop_pet.enabled)
                 && !inner.foreground_permanently_unsupported;
             let poll_due = inner
                 .last_fullscreen_poll
@@ -747,6 +868,21 @@ impl WindowManager {
             self.refresh_monitors();
         }
 
+        {
+            let mut inner = self.lock();
+            if inner.pet_resting_hidden
+                && inner
+                    .pet_resting_until
+                    .is_some_and(|deadline| now >= deadline)
+            {
+                inner.pet_resting_hidden = false;
+                inner.pet_resting_until = None;
+                if inner.settings.desktop_pet.enabled && !inner.fullscreen_active {
+                    self.reconcile_locked(&mut inner);
+                }
+            }
+        }
+
         let due: Vec<WindowLabel> = {
             let mut pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());
             let labels: Vec<WindowLabel> = pending
@@ -763,12 +899,23 @@ impl WindowManager {
             let mut inner = self.lock();
             let mut widget_geometry_changed = false;
             for label in due {
+                if label == WindowLabel::Pet {
+                    if inner.pet_peeking || inner.pet_pointer_capture {
+                        continue;
+                    }
+                    if let Some(state) = Self::state_from_window(&inner, label) {
+                        inner.saved.insert(label, state.clone());
+                        self.persist_saved_state(label, state);
+                    }
+                    continue;
+                }
                 let Some(mut state) = Self::state_from_window(&inner, label) else {
                     continue;
                 };
-                if label == WindowLabel::Widget && inner.widget_collapsed {
-                    // The saved geometry always describes the expanded card;
-                    // while collapsed only the pill's position may move.
+                if label == WindowLabel::Widget && (inner.widget_collapsed || inner.widget_expanded)
+                {
+                    // The saved geometry always describes the compact card;
+                    // while collapsed or drawer-expanded only x/y may move.
                     if let Some(previous) = inner.saved.get(&label).cloned() {
                         state.width = previous.width;
                         state.height = previous.height;
@@ -866,6 +1013,7 @@ impl WindowManager {
 
     fn start_background_tasks(&self, cancel: CancellationToken) {
         let manager = self.clone();
+        let maintenance_cancel = cancel.clone();
         tauri::async_runtime::spawn(async move {
             let mut interval = tokio::time::interval_at(
                 tokio::time::Instant::now() + BACKGROUND_TICK,
@@ -875,7 +1023,7 @@ impl WindowManager {
             loop {
                 tokio::select! {
                     biased;
-                    _ = cancel.cancelled() => break,
+                    _ = maintenance_cancel.cancelled() => break,
                     _ = interval.tick() => {
                         if manager.maintenance_in_flight.swap(true, Ordering::AcqRel) {
                             continue;
@@ -900,6 +1048,55 @@ impl WindowManager {
                 }
             }
         });
+
+        // Low-frequency global cursor bridge for the desktop pet. It only
+        // queries the pointer while the pet is visible and cursor interaction
+        // is enabled, using X11 query_pointer on Linux X11 and Tauri's native
+        // cursor_position on Windows/macOS. Wayland skips global polling and
+        // accepts local pointer events inside the pet window directly.
+        let cursor_cancel = cancel.clone();
+        let cursor_manager = self.clone();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                // 100 ms in normal use (eyes follow the cursor); 33 ms while
+                // the user is actively dragging/petting so the gesture is smooth.
+                let interval_ms = if cursor_manager.pet_pointer_capture_active() {
+                    33
+                } else {
+                    100
+                };
+                tokio::select! {
+                    biased;
+                    _ = cursor_cancel.cancelled() => break,
+                    _ = tokio::time::sleep(Duration::from_millis(interval_ms)) => {
+                        if !cursor_manager.pet_cursor_polling_needed() {
+                            continue;
+                        }
+                        #[cfg(target_os = "linux")]
+                        let pre_cursor = tokio::task::spawn_blocking(blay_platform::cursor_position)
+                            .await
+                            .ok()
+                            .flatten();
+                        #[cfg(not(target_os = "linux"))]
+                        let pre_cursor: Option<(i32, i32)> = None;
+                        let app = cursor_manager.lock().app.clone();
+                        let app_for_cursor = app.clone();
+                        let manager = cursor_manager.clone();
+                        if let Err(error) = app.run_on_main_thread(move || {
+                            let cursor = pre_cursor.or_else(|| {
+                                app_for_cursor
+                                    .cursor_position()
+                                    .ok()
+                                    .map(|p| (p.x.round() as i32, p.y.round() as i32))
+                            });
+                            manager.tick_pet_cursor(cursor);
+                        }) {
+                            tracing::debug!(error = %error, "pet cursor dispatch failed");
+                        }
+                    }
+                }
+            }
+        });
     }
 
     /// Flushes pending geometry immediately during shutdown.
@@ -912,7 +1109,13 @@ impl WindowManager {
         };
         let mut inner = self.lock();
         for label in labels {
-            if matches!(label, WindowLabel::Main | WindowLabel::Widget) {
+            if label == WindowLabel::Pet && (inner.pet_peeking || inner.pet_pointer_capture) {
+                continue;
+            }
+            if matches!(
+                label,
+                WindowLabel::Main | WindowLabel::Widget | WindowLabel::Pet
+            ) {
                 if let Some(state) = Self::state_from_window(&inner, label) {
                     inner.saved.insert(label, state.clone());
                     self.persist_saved_state(label, state);
@@ -1121,6 +1324,42 @@ impl WindowManager {
                 }
                 window
             }
+            WindowLabel::Pet => {
+                let (pet_w, pet_h) = Self::pet_logical_size(inner.positioning_supported);
+                let mut builder =
+                    WebviewWindowBuilder::new(&app, label.as_str(), WebviewUrl::App(url.into()))
+                        .title("blay.me Pet")
+                        .inner_size(pet_w, pet_h)
+                        .min_inner_size(pet_w, pet_h)
+                        .max_inner_size(pet_w, pet_h)
+                        .resizable(false)
+                        .decorations(false)
+                        .transparent(inner.transparency_supported)
+                        .shadow(false)
+                        .always_on_top(inner.settings.desktop_pet.always_on_top)
+                        .skip_taskbar(true)
+                        .focusable(false)
+                        .visible(false);
+                if inner.transparency_supported {
+                    builder = builder.background_color(tauri::window::Color(0, 0, 0, 0));
+                }
+                let window = builder
+                    .build()
+                    .map_err(|error| window_error("create desktop pet", error))?;
+                let rect = Self::pet_rect_for(
+                    &inner.monitors,
+                    saved.as_ref(),
+                    None,
+                    false,
+                    inner.positioning_supported,
+                );
+                apply_rect(&window, &rect);
+                // Defer `set_ignore_cursor_events` until `entry.window.show()`
+                // realizes the GDK surface (`tao` 0.38 unwraps `window.window()`
+                // when `ignore == true`, which panics on an unrealized GTK window).
+                inner.pet_ignore_cursor = false;
+                window
+            }
         };
 
         let pending = Arc::clone(&self.pending);
@@ -1128,7 +1367,10 @@ impl WindowManager {
             tauri::WindowEvent::Moved(_)
             | tauri::WindowEvent::Resized(_)
             | tauri::WindowEvent::ScaleFactorChanged { .. } => {
-                if matches!(label, WindowLabel::Main | WindowLabel::Widget) {
+                if matches!(
+                    label,
+                    WindowLabel::Main | WindowLabel::Widget | WindowLabel::Pet
+                ) {
                     let mut map = pending.lock().unwrap_or_else(|p| p.into_inner());
                     map.insert(label, Instant::now() + GEOMETRY_SAVE_DEBOUNCE);
                 }
@@ -1136,13 +1378,18 @@ impl WindowManager {
             _ => {}
         });
 
+        let always_on_top = match label {
+            WindowLabel::Widget => inner.settings.widget_always_on_top,
+            WindowLabel::Pet => inner.settings.desktop_pet.always_on_top,
+            _ => false,
+        };
         inner.windows.insert(
             label,
             WindowEntry {
                 window,
                 visible: false,
                 shown: false,
-                always_on_top: label == WindowLabel::Widget && inner.settings.widget_always_on_top,
+                always_on_top,
             },
         );
         Ok(())
@@ -1196,6 +1443,25 @@ impl WindowManager {
                 24,
                 inner.positioning_supported,
             )
+        } else if inner.widget_expanded {
+            let compact_logical = saved
+                .map(|s| f64::from(s.width) / s.scale_factor.max(0.25))
+                .unwrap_or(WIDGET_WIDTH_DEFAULT)
+                .clamp(WIDGET_WIDTH_MIN, WIDGET_WIDTH_MAX);
+            let expanded_width = (compact_logical + WIDGET_DRAWER_WIDTH_LOGICAL).clamp(
+                WIDGET_WIDTH_MIN + WIDGET_DRAWER_WIDTH_LOGICAL,
+                WIDGET_EXPANDED_MAX_WIDTH,
+            );
+            resolve_widget_rect(
+                saved,
+                &inner.monitors,
+                Some(expanded_width),
+                WIDGET_WIDTH_MIN + WIDGET_DRAWER_WIDTH_LOGICAL,
+                WIDGET_EXPANDED_MAX_WIDTH,
+                WIDGET_EXPANDED_HEIGHT_LOGICAL,
+                24,
+                inner.positioning_supported,
+            )
         } else {
             resolve_widget_rect(
                 saved,
@@ -1210,10 +1476,11 @@ impl WindowManager {
         }
     }
 
-    /// Applies the pill or full-card size hints and rectangle to the live
-    /// widget window.
+    /// Applies the pill, compact card, or side-by-side expanded size hints and
+    /// rectangle to the live widget window.
     fn present_widget(inner: &WindowManagerInner, window: &WebviewWindow) {
         let collapsed = inner.widget_collapsed;
+        let expanded = inner.widget_expanded && !collapsed;
         let rect = Self::widget_rect(inner, collapsed);
         let (min_w, min_h, max_w, max_h) = if collapsed {
             (
@@ -1221,6 +1488,13 @@ impl WindowManager {
                 WIDGET_PILL_HEIGHT_LOGICAL,
                 WIDGET_PILL_WIDTH_LOGICAL,
                 WIDGET_PILL_HEIGHT_LOGICAL,
+            )
+        } else if expanded {
+            (
+                WIDGET_WIDTH_MIN + WIDGET_DRAWER_WIDTH_LOGICAL,
+                WIDGET_EXPANDED_HEIGHT_LOGICAL,
+                WIDGET_EXPANDED_MAX_WIDTH,
+                WIDGET_EXPANDED_HEIGHT_LOGICAL,
             )
         } else {
             (
@@ -1232,7 +1506,7 @@ impl WindowManager {
         };
         // Shrinking sets min before max; growing sets max before min so the
         // min/max range never has to invert in between.
-        let bounds = if collapsed {
+        let bounds = if collapsed || !expanded {
             [
                 window.set_min_size(Some(Size::Logical(LogicalSize::new(min_w, min_h)))),
                 window.set_max_size(Some(Size::Logical(LogicalSize::new(max_w, max_h)))),
@@ -1304,6 +1578,53 @@ impl WindowManager {
             }
         }
 
+        // The desktop pet is an independent helper window: it is never hidden
+        // by widget tray/auto-hide/dashboard states, only by the user's
+        // enabled toggle, an active fullscreen app/presentation, or between
+        // cameo visits (`pet_resting_hidden`) after walking off-stage.
+        let pet_should_show = inner.settings.desktop_pet.enabled
+            && !inner.fullscreen_active
+            && !inner.pet_resting_hidden;
+        let pet_exists = inner.windows.contains_key(&WindowLabel::Pet);
+        if pet_should_show && !pet_exists {
+            if let Err(error) = self.create_window_locked(inner, WindowLabel::Pet) {
+                tracing::error!(error = %error, "could not create desktop pet window");
+            }
+        }
+        let mut pet_shown_now = false;
+        let mut pet_hidden_now = false;
+        if let Some(entry) = inner.windows.get_mut(&WindowLabel::Pet) {
+            if pet_should_show && !entry.visible {
+                if let Err(error) = entry.window.show() {
+                    tracing::warn!(error = %error, "could not show desktop pet");
+                } else {
+                    entry.shown = true;
+                    entry.visible = true;
+                    pet_shown_now = true;
+                }
+            } else if !pet_should_show && entry.visible {
+                if let Err(error) = entry.window.hide() {
+                    tracing::warn!(error = %error, "could not hide desktop pet");
+                }
+                entry.shown = false;
+                entry.visible = false;
+                pet_hidden_now = true;
+            }
+        }
+        if pet_shown_now {
+            let ignore = Self::desired_pet_ignore_cursor(inner);
+            inner.pet_ignore_cursor = ignore;
+            if let Some(entry) = inner.windows.get(&WindowLabel::Pet) {
+                if let Err(error) = entry.window.set_ignore_cursor_events(ignore) {
+                    tracing::debug!(error = %error, "could not set pet click-through");
+                }
+            }
+        } else if pet_hidden_now {
+            inner.pet_pointer_capture = false;
+            inner.pet_peeking = false;
+            inner.pet_ignore_cursor = false;
+        }
+
         self.publish_visibility(inner);
         self.emit_window_state(inner);
     }
@@ -1345,6 +1666,7 @@ impl WindowManager {
                 .get(&WindowLabel::Widget)
                 .is_some_and(|entry| entry.visible),
             widget_collapsed: inner.widget_collapsed,
+            widget_expanded: inner.widget_expanded,
             main_visible: inner
                 .windows
                 .get(&WindowLabel::Main)
@@ -1353,14 +1675,440 @@ impl WindowManager {
                 .windows
                 .get(&WindowLabel::Relax)
                 .is_some_and(|entry| entry.visible),
+            pet_visible: inner
+                .windows
+                .get(&WindowLabel::Pet)
+                .is_some_and(|entry| entry.visible),
+            pet_hidden_reasons: Self::pet_hidden_reasons(inner),
         };
 
         for label in WindowLabel::ALL {
-            if inner.windows.get(&label).is_some_and(|entry| entry.visible) {
+            let visible = inner.windows.get(&label).is_some_and(|entry| entry.visible);
+            // The pet must also hear about its own hide reasons so it can pause
+            // timers/animations while hidden (fullscreen, disabled) and resume
+            // when it becomes visible again.
+            if (visible || label == WindowLabel::Pet) && inner.windows.contains_key(&label) {
                 if let Err(error) = inner.app.emit_to(label.as_str(), "window:state", &event) {
                     tracing::debug!(error = %error, window = label.as_str(), "window:state emit failed");
                 }
             }
+        }
+    }
+
+    fn pet_hidden_reasons(inner: &WindowManagerInner) -> Vec<&'static str> {
+        let mut reasons = Vec::new();
+        if !inner.settings.desktop_pet.enabled {
+            reasons.push("disabled");
+        }
+        if inner.fullscreen_active {
+            reasons.push("fullscreen");
+        }
+        if inner.pet_resting_hidden {
+            reasons.push("resting");
+        }
+        reasons
+    }
+
+    fn pet_logical_size(positioning_supported: bool) -> (f64, f64) {
+        if positioning_supported {
+            (PET_WINDOW_SIZE_LOGICAL, PET_WINDOW_SIZE_LOGICAL)
+        } else {
+            (
+                PET_RUNWAY_WIDTH_WAYLAND_LOGICAL,
+                PET_RUNWAY_HEIGHT_WAYLAND_LOGICAL,
+            )
+        }
+    }
+
+    fn primary_or_first(monitors: &[MonitorInfo]) -> Option<&MonitorInfo> {
+        monitors
+            .iter()
+            .find(|monitor| monitor.is_primary)
+            .or_else(|| monitors.first())
+    }
+
+    /// Resolves the pet window rectangle at its current scale. When `desired`
+    /// is `None` it uses the saved position (or the bottom-right default of the
+    /// primary work area), always clamped to a monitor. `allow_partial` is used
+    /// only for intentional screen-edge peeks.
+    fn pet_rect_for(
+        monitors: &[MonitorInfo],
+        saved: Option<&SavedWindowState>,
+        desired: Option<(i32, i32)>,
+        allow_partial: bool,
+        positioning_supported: bool,
+    ) -> PhysicalRect {
+        let monitor = Self::primary_or_first(monitors);
+        let default_scale = monitor.map(|m| m.scale_factor).unwrap_or(1.0).max(0.25);
+        let scale = saved
+            .map(|state| state.scale_factor)
+            .filter(|scale| scale.is_finite() && *scale > 0.0)
+            .unwrap_or(default_scale)
+            .max(0.25);
+        let (logical_w, logical_h) = Self::pet_logical_size(positioning_supported);
+        let width = (logical_w * scale).round().max(1.0) as u32;
+        let height = (logical_h * scale).round().max(1.0) as u32;
+        let margin = (32.0 * scale).round().max(0.0) as i32;
+        let min_visible = (PET_MIN_VISIBLE_LOGICAL * scale).round().max(2.0) as i32;
+
+        let (desired_x, desired_y) = match desired {
+            Some((x, y)) => (x, y),
+            None => match saved {
+                Some(state) => (state.x, state.y),
+                None => match monitor {
+                    Some(monitor) => (
+                        monitor.x + monitor.width.saturating_sub(width + margin as u32) as i32,
+                        monitor.y + monitor.height.saturating_sub(height + margin as u32) as i32,
+                    ),
+                    None => (0, 0),
+                },
+            },
+        };
+        resolve_pet_position(
+            desired_x,
+            desired_y,
+            width,
+            height,
+            monitors,
+            allow_partial,
+            min_visible,
+        )
+    }
+
+    /// Current desktop-pet geometry for the pet webview.
+    pub fn pet_geometry(&self) -> PetGeometryDto {
+        let inner = self.lock();
+        let monitors = inner.monitors.iter().map(MonitorDto::from).collect();
+        let saved = inner.saved.get(&WindowLabel::Pet);
+        let (default_w, default_h) = Self::pet_logical_size(inner.positioning_supported);
+        let mut x = saved.map(|state| state.x).unwrap_or(0);
+        let mut y = saved.map(|state| state.y).unwrap_or(0);
+        let mut width = saved.map(|state| state.width).unwrap_or(default_w as u32);
+        let mut height = saved.map(|state| state.height).unwrap_or(default_h as u32);
+        let mut scale_factor = saved.map(|state| state.scale_factor).unwrap_or(1.0);
+        let mut monitor_name = saved.and_then(|state| state.monitor_name.clone());
+
+        if let Some(entry) = inner.windows.get(&WindowLabel::Pet) {
+            if inner.positioning_supported {
+                if let Ok(position) = entry.window.outer_position() {
+                    x = position.x;
+                    y = position.y;
+                }
+            }
+            if let Ok(size) = entry.window.inner_size() {
+                if size.width > 0 && size.height > 0 {
+                    width = size.width;
+                    height = size.height;
+                }
+            }
+            if let Ok(scale) = entry.window.scale_factor() {
+                if scale.is_finite() && scale > 0.0 {
+                    scale_factor = scale;
+                }
+            }
+            if let Ok(Some(monitor)) = entry.window.current_monitor() {
+                if let Some(name) = monitor.name() {
+                    monitor_name = Some(name.clone());
+                }
+            }
+        }
+
+        PetGeometryDto {
+            x,
+            y,
+            width,
+            height,
+            scale_factor,
+            monitor_name,
+            monitors,
+            positioning_supported: inner.positioning_supported,
+            cursor_tracking_supported: inner.cursor_tracking_supported,
+        }
+    }
+
+    /// Moves the pet window to a clamped on-screen position. `allow_partial`
+    /// is reserved for screen-edge peeks and still guarantees a visible sliver.
+    pub fn move_pet(
+        &self,
+        x: i32,
+        y: i32,
+        allow_partial: bool,
+    ) -> Result<PetMoveResultDto, AppError> {
+        let mut inner = self.lock();
+        let Some(entry) = inner.windows.get(&WindowLabel::Pet) else {
+            return Err(AppError::validation("The desktop pet is not available."));
+        };
+        if !entry.visible {
+            return Err(AppError::validation("The desktop pet is not visible."));
+        }
+        let (width, height, scale_factor) = {
+            let saved = inner.saved.get(&WindowLabel::Pet);
+            let size = entry.window.inner_size().ok();
+            let width = size
+                .as_ref()
+                .map(|s| s.width)
+                .filter(|w| *w > 0)
+                .or_else(|| saved.map(|s| s.width))
+                .unwrap_or(PET_WINDOW_SIZE_LOGICAL as u32);
+            let height = size
+                .as_ref()
+                .map(|s| s.height)
+                .filter(|h| *h > 0)
+                .or_else(|| saved.map(|s| s.height))
+                .unwrap_or(PET_WINDOW_SIZE_LOGICAL as u32);
+            let scale = entry
+                .window
+                .scale_factor()
+                .ok()
+                .filter(|s| s.is_finite() && *s > 0.0)
+                .or_else(|| saved.map(|s| s.scale_factor))
+                .unwrap_or(1.0)
+                .max(0.25);
+            (width, height, scale)
+        };
+        let min_visible = (PET_MIN_VISIBLE_LOGICAL * scale_factor).round().max(2.0) as i32;
+        let rect = resolve_pet_position(
+            x,
+            y,
+            width,
+            height,
+            &inner.monitors,
+            allow_partial,
+            min_visible,
+        );
+        if let Some(entry) = inner.windows.get(&WindowLabel::Pet) {
+            apply_rect(&entry.window, &rect);
+        }
+        inner.pet_peeking = allow_partial;
+        if !allow_partial {
+            let state = saved_from_rect(&rect);
+            inner.saved.insert(WindowLabel::Pet, state);
+        }
+        Ok(PetMoveResultDto {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+            scale_factor: rect.scale_factor,
+            monitor_name: rect.monitor_name,
+            clamped_x: rect.x != x,
+            clamped_y: rect.y != y,
+        })
+    }
+
+    /// Returns the pet to the default bottom-right position on the primary
+    /// monitor (used by Settings → Reset mascot position).
+    pub fn reset_pet_position(&self) -> Result<PetGeometryDto, AppError> {
+        let mut inner = self.lock();
+        let rect = Self::pet_rect_for(
+            &inner.monitors,
+            None,
+            None,
+            false,
+            inner.positioning_supported,
+        );
+        if let Some(entry) = inner.windows.get(&WindowLabel::Pet) {
+            apply_rect(&entry.window, &rect);
+        }
+        inner.pet_peeking = false;
+        inner.pet_resting_hidden = false;
+        inner.pet_resting_until = None;
+        let state = saved_from_rect(&rect);
+        inner.saved.insert(WindowLabel::Pet, state.clone());
+        self.persist_saved_state(WindowLabel::Pet, state);
+        self.reconcile_locked(&mut inner);
+        drop(inner);
+        Ok(self.pet_geometry())
+    }
+
+    /// Hides the desktop pet window between cameo visits after its walk-out
+    /// animation completes, or reveals it immediately when `resting` is false.
+    pub fn set_pet_resting(&self, resting: bool, rest_ms: Option<u64>) -> Result<(), AppError> {
+        let mut inner = self.lock();
+        if !inner.settings.desktop_pet.enabled {
+            inner.pet_resting_hidden = false;
+            inner.pet_resting_until = None;
+            return Ok(());
+        }
+        inner.pet_resting_hidden = resting;
+        inner.pet_resting_until = if resting {
+            rest_ms
+                .filter(|ms| *ms > 0)
+                .map(|ms| Instant::now() + Duration::from_millis(ms.min(PET_REST_MAX_MS)))
+        } else {
+            None
+        };
+        self.reconcile_locked(&mut inner);
+        Ok(())
+    }
+
+    /// Thread-safe, zero-GTK wake trigger callable from background Tokio tasks
+    /// (such as Companion alerts or Wellbeing reminders) so the next 500ms
+    /// main-thread maintenance tick reveals the pet for its cameo reaction.
+    pub fn schedule_pet_wake_now(&self) {
+        let mut inner = self.lock();
+        if inner.settings.desktop_pet.enabled && inner.pet_resting_hidden {
+            inner.pet_resting_until = Some(Instant::now());
+        }
+    }
+
+    /// True when the pet webview exists and is enabled (even while resting
+    /// hidden between visits) so background runtimes can queue alert reactions.
+    pub fn pet_can_receive_alerts(&self) -> bool {
+        let inner = self.lock();
+        inner.settings.desktop_pet.enabled && inner.windows.contains_key(&WindowLabel::Pet)
+    }
+
+    fn desired_pet_ignore_cursor(inner: &WindowManagerInner) -> bool {
+        compute_pet_ignore_cursor(
+            inner.settings.desktop_pet.cursor_interaction,
+            inner.cursor_tracking_supported,
+            inner.pet_pointer_capture,
+            inner.last_pet_cursor.is_some_and(|(_, _, over)| over),
+        )
+    }
+
+    fn sync_pet_click_through(inner: &mut WindowManagerInner) {
+        let ignore = Self::desired_pet_ignore_cursor(inner);
+        if inner.pet_ignore_cursor != ignore {
+            if let Some(entry) = inner.windows.get(&WindowLabel::Pet) {
+                if !entry.visible {
+                    return;
+                }
+                if let Err(error) = entry.window.set_ignore_cursor_events(ignore) {
+                    tracing::debug!(error = %error, "could not update pet click-through");
+                }
+                inner.pet_ignore_cursor = ignore;
+            }
+        }
+    }
+
+    /// Temporarily captures the pointer for the pet (drag/pet interaction) so
+    /// click-through cannot interrupt an intentional gesture.
+    pub fn set_pet_pointer_capture(&self, active: bool) -> Result<(), AppError> {
+        let mut inner = self.lock();
+        let Some(entry) = inner.windows.get(&WindowLabel::Pet) else {
+            return Err(AppError::validation("The desktop pet is not available."));
+        };
+        if active && (!inner.settings.desktop_pet.enabled || !entry.visible) {
+            return Err(AppError::validation("The desktop pet is not visible."));
+        }
+        inner.pet_pointer_capture = active && inner.settings.desktop_pet.cursor_interaction;
+        Self::sync_pet_click_through(&mut inner);
+        // Geometry persistence is skipped while the user is dragging/petting
+        // (pointer capture active). Once the gesture ends, persist the latest
+        // position so a drag survives a restart.
+        if !active {
+            if let Some(state) = inner.saved.get(&WindowLabel::Pet).cloned() {
+                self.persist_saved_state(WindowLabel::Pet, state);
+            }
+        }
+        Ok(())
+    }
+
+    /// True while the user is dragging/petting the pet (used to speed up the
+    /// global cursor bridge so drags stay responsive).
+    fn pet_pointer_capture_active(&self) -> bool {
+        self.lock().pet_pointer_capture
+    }
+
+    fn pet_cursor_polling_needed(&self) -> bool {
+        let inner = self.lock();
+        inner.settings.desktop_pet.enabled
+            && inner.settings.desktop_pet.cursor_interaction
+            && inner.cursor_tracking_supported
+            && inner
+                .windows
+                .get(&WindowLabel::Pet)
+                .is_some_and(|entry| entry.visible)
+    }
+
+    /// Applies the global cursor reading to the pet window's click-through
+    /// state and forwards the relative position to the pet frontend so its
+    /// eyes/head can follow the cursor. Runs on the GTK main thread.
+    fn tick_pet_cursor(&self, cursor: Option<(i32, i32)>) {
+        let mut inner = self.lock();
+        if !inner.settings.desktop_pet.enabled || !inner.settings.desktop_pet.cursor_interaction {
+            return;
+        }
+        let Some(entry) = inner.windows.get(&WindowLabel::Pet) else {
+            return;
+        };
+        if !entry.visible {
+            return;
+        }
+        let Some((cursor_x, cursor_y)) = cursor else {
+            return;
+        };
+        let saved = inner.saved.get(&WindowLabel::Pet);
+        let position = if inner.positioning_supported {
+            entry.window.outer_position().ok()
+        } else {
+            None
+        };
+        let x = position
+            .map(|p| p.x)
+            .or_else(|| saved.map(|s| s.x))
+            .unwrap_or(0);
+        let y = position
+            .map(|p| p.y)
+            .or_else(|| saved.map(|s| s.y))
+            .unwrap_or(0);
+        let size = entry.window.inner_size().ok();
+        let width = size
+            .as_ref()
+            .map(|s| s.width)
+            .filter(|w| *w > 0)
+            .or_else(|| saved.map(|s| s.width))
+            .unwrap_or(PET_WINDOW_SIZE_LOGICAL as u32);
+        let height = size
+            .as_ref()
+            .map(|s| s.height)
+            .filter(|h| *h > 0)
+            .or_else(|| saved.map(|s| s.height))
+            .unwrap_or(PET_WINDOW_SIZE_LOGICAL as u32);
+
+        let rel_x = cursor_x - x;
+        let rel_y = cursor_y - y;
+        let inside = rel_x >= 0 && rel_y >= 0 && rel_x < width as i32 && rel_y < height as i32;
+        // The mascot occupies the central ~78% of the transparent window;
+        // clicks in the outer transparent margin should stay click-through.
+        let inset_x = (width as i32 * 11) / 100;
+        let inset_y = (height as i32 * 8) / 100;
+        let over = inside
+            && rel_x >= inset_x
+            && rel_y >= inset_y
+            && rel_x < width as i32 - inset_x
+            && rel_y < height as i32 - inset_y;
+
+        let interactive = inner.pet_pointer_capture || over;
+        let ignore = !interactive;
+        if inner.pet_ignore_cursor != ignore {
+            if let Err(error) = entry.window.set_ignore_cursor_events(ignore) {
+                tracing::debug!(error = %error, "could not update pet click-through");
+            }
+            inner.pet_ignore_cursor = ignore;
+        }
+
+        let changed = inner
+            .last_pet_cursor
+            .is_none_or(|(lx, ly, lover)| lx != cursor_x || ly != cursor_y || lover != over);
+        if !changed {
+            return;
+        }
+        inner.last_pet_cursor = Some((cursor_x, cursor_y, over));
+        let event = PetCursorEvent {
+            x: cursor_x,
+            y: cursor_y,
+            over,
+            inside,
+            window_x: rel_x,
+            window_y: rel_y,
+            width,
+            height,
+        };
+        if let Err(error) = inner.app.emit_to("pet", "pet:cursor", &event) {
+            tracing::debug!(error = %error, "pet:cursor emit failed");
         }
     }
 
@@ -1419,6 +2167,24 @@ impl WindowManager {
             tracing::warn!(error = %error, label = key, "window geometry could not be queued");
         }
     }
+}
+
+fn compute_pet_ignore_cursor(
+    cursor_interaction: bool,
+    cursor_tracking_supported: bool,
+    pointer_capture: bool,
+    cursor_over: bool,
+) -> bool {
+    if !cursor_interaction {
+        return true;
+    }
+    if !cursor_tracking_supported {
+        // Sessions without global pointer queries (e.g. Wayland) use the wide
+        // horizontal walk-across runway, so keep it click-through to never
+        // block clicks on underlying windows during cameo visits.
+        return true;
+    }
+    !(pointer_capture || cursor_over)
 }
 
 fn monitors_equal(a: &[MonitorInfo], b: &[MonitorInfo]) -> bool {
@@ -1555,5 +2321,22 @@ mod tests {
             monitor("HDMI-1", 2048, 2560, false),
         ];
         assert!(!monitors_equal(&a, &moved));
+    }
+
+    #[test]
+    fn pet_click_through_follows_cursor_interaction_and_platform_capability() {
+        // Disabling cursor interaction always makes the pet click-through.
+        assert!(compute_pet_ignore_cursor(false, true, true, true));
+        assert!(compute_pet_ignore_cursor(false, false, false, false));
+
+        // On Wayland (no global cursor tracking), keep the walk-across runway
+        // click-through so underlying apps are never obstructed during visits.
+        assert!(compute_pet_ignore_cursor(true, false, false, false));
+
+        // On X11 / Windows / macOS, ignore clicks outside the mascot hitbox
+        // unless hovering over the mascot or actively capturing the pointer.
+        assert!(compute_pet_ignore_cursor(true, true, false, false));
+        assert!(!compute_pet_ignore_cursor(true, true, false, true));
+        assert!(!compute_pet_ignore_cursor(true, true, true, false));
     }
 }

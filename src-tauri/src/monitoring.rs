@@ -62,7 +62,8 @@ pub fn visibility_from_windows_with_tray(
     let main = map.get(&WindowLabel::Main).copied().unwrap_or(false);
     let widget = map.get(&WindowLabel::Widget).copied().unwrap_or(false);
     let relax = map.get(&WindowLabel::Relax).copied().unwrap_or(false);
-    let any_visible = main || widget || relax;
+    let pet = map.get(&WindowLabel::Pet).copied().unwrap_or(false);
+    let any_visible = main || widget || relax || pet;
     MonitorVisibility {
         any_visible,
         dashboard_visible: main,
@@ -196,7 +197,8 @@ fn spawn_telemetry_publisher(
                     let visible = window_manager.visibility_map();
                     let main_visible = visible.get(&WindowLabel::Main).copied().unwrap_or(false);
                     let widget_visible = visible.get(&WindowLabel::Widget).copied().unwrap_or(false);
-                    if !main_visible && !widget_visible {
+                    let pet_visible = visible.get(&WindowLabel::Pet).copied().unwrap_or(false);
+                    if !main_visible && !widget_visible && !pet_visible {
                         // Relax-only is visible: no telemetry subscriber, keep dirty.
                         continue;
                     }
@@ -213,6 +215,11 @@ fn spawn_telemetry_publisher(
                     if widget_visible {
                         if let Err(error) = app.emit_to("widget", "telemetry:update", &payload) {
                             tracing::debug!(error = %error, "telemetry emit to widget failed");
+                        }
+                    }
+                    if pet_visible {
+                        if let Err(error) = app.emit_to("pet", "telemetry:update", &payload) {
+                            tracing::debug!(error = %error, "telemetry emit to pet failed");
                         }
                     }
                     dirty = false;
@@ -295,5 +302,12 @@ mod tests {
         let dashboard = visibility_from_windows(&map);
         assert!(dashboard.any_visible);
         assert!(dashboard.dashboard_visible);
+
+        map.insert(WindowLabel::Main, false);
+        map.insert(WindowLabel::Relax, false);
+        map.insert(WindowLabel::Pet, true);
+        let pet_only = visibility_from_windows(&map);
+        assert!(pet_only.any_visible);
+        assert!(!pet_only.dashboard_visible);
     }
 }

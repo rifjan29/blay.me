@@ -106,8 +106,8 @@ function contrast(foreground: string, background: string): number {
 describe("theme token system", () => {
   const blocks = parseTokenBlocks(tokensCss);
 
-  it("defines exactly the nine color × surface combinations", () => {
-    expect(blocks).toHaveLength(9);
+  it("defines exactly the twelve built-in themes", () => {
+    expect(blocks).toHaveLength(12);
     const ids = blocks.map((block) => themeId(block.color as never, block.surface as never));
     expect(ids.sort()).toEqual(ALL_THEMES.map((theme) => theme.id).sort());
   });
@@ -140,14 +140,17 @@ describe("theme token system", () => {
     },
   );
 
-  it("has one metadata entry per built-in theme and three presets", () => {
-    expect(COLOR_THEMES).toHaveLength(3);
+  it("has one metadata entry per built-in theme and six presets", () => {
+    expect(COLOR_THEMES).toHaveLength(6);
     expect(SURFACE_STYLES).toHaveLength(3);
-    expect(ALL_THEMES).toHaveLength(9);
+    expect(ALL_THEMES).toHaveLength(12);
     expect(PRESET_THEMES.map((theme) => theme.id)).toEqual([
       "dark:glass",
       "light:glass",
       "neon:glass",
+      "mono:flat",
+      "soft:clay",
+      "terminal:flat",
     ]);
     expect(ALL_THEMES.find((theme) => theme.id === DEFAULT_THEME_ID)?.name).toBe(
       "Dark Glass",

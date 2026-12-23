@@ -34,6 +34,16 @@ pub const MIGRATIONS: &[Migration] = &[
         "persisted window geometry",
         include_str!("../migrations/0002_window_state.sql"),
     ),
+    Migration::new(
+        3,
+        "companion modules, extra themes, reminders, weather cache, and dev workspaces",
+        include_str!("../migrations/0003_companion_modules.sql"),
+    ),
+    Migration::new(
+        4,
+        "desktop pet window geometry",
+        include_str!("../migrations/0004_pet_window.sql"),
+    ),
 ];
 
 fn validate_definition(migrations: &[Migration]) -> Result<(), StorageError> {

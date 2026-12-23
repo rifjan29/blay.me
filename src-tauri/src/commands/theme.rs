@@ -30,7 +30,7 @@ pub fn set_theme(
     state: State<'_, AppState>,
     input: SetThemeInput,
 ) -> Result<ThemeDto, AppError> {
-    ensure_window(&window, &[WindowKind::Main])?;
+    ensure_window(&window, &[WindowKind::Main, WindowKind::Widget])?;
 
     let theme_id = parse_theme_id(&input.theme_id)?;
     let theme = state

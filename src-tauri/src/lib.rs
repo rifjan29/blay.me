@@ -5,6 +5,7 @@
 
 pub mod app_state;
 pub mod commands;
+pub mod companion_runtime;
 pub mod health;
 pub mod ipc;
 pub mod lifecycle;
@@ -25,6 +26,13 @@ use crate::app_state::AppState;
 use crate::commands::{
     audio::get_voice_clip,
     bootstrap::bootstrap,
+    companion::{
+        delete_daily_reminder, delete_developer_workspace, detect_weather_location,
+        dismiss_blay_sense, get_companion_state, list_notification_history, pomodoro_start,
+        pomodoro_stop, refresh_developer_snapshot, refresh_weather, search_weather_locations,
+        set_activity_mode, snooze_daily_reminder, stop_docker_container, update_companion_config,
+        upsert_daily_reminder, upsert_developer_workspace,
+    },
     data::{
         create_backup, delete_all_history, delete_metrics_history, delete_notification_history,
         list_backups, restore_backup,
@@ -39,8 +47,12 @@ use crate::commands::{
         relax_set_volume, wellbeing_delete_history, wellbeing_dismiss, wellbeing_snooze,
         wellbeing_start_break,
     },
-    window::{widget_set_geometry, window_command},
+    window::{
+        pet_get_state, pet_move, pet_reset_position, pet_set_pointer_capture, pet_set_resting,
+        widget_set_expanded, widget_set_geometry, window_command,
+    },
 };
+use crate::companion_runtime::CompanionRuntime;
 use crate::lifecycle::Lifecycle;
 use crate::wellbeing_runtime::WellbeingRuntime;
 use crate::window_manager::{WindowLabel, WindowManager};
@@ -137,9 +149,17 @@ pub fn run() {
                 settings.clone(),
                 monitor_handle.clone(),
             );
+            let companion_runtime = CompanionRuntime::new(
+                app.handle().clone(),
+                db_client.clone(),
+                monitor_handle.clone(),
+                window_manager.clone(),
+                wellbeing_runtime.clone(),
+            );
             app.manage(app_state);
             app.manage(window_manager.clone());
             app.manage(wellbeing_runtime.clone());
+            app.manage(companion_runtime.clone());
             app.manage(lifecycle);
 
             // A missing tray daemon (e.g. GNOME without an AppIndicator
@@ -191,6 +211,7 @@ pub fn run() {
                 );
             }
             window_manager.initialize(shutdown_token.child_token(), false)?;
+            companion_runtime.spawn(shutdown_token.child_token());
             wellbeing_runtime.clone().spawn(shutdown_token);
             if let Ok(dto) = wellbeing_runtime.state_dto() {
                 if let Some(tray_state) = app.try_state::<tray::TrayMenuState>() {
@@ -215,6 +236,29 @@ pub fn run() {
             set_theme,
             window_command,
             widget_set_geometry,
+            widget_set_expanded,
+            pet_get_state,
+            pet_move,
+            pet_reset_position,
+            pet_set_pointer_capture,
+            pet_set_resting,
+            get_companion_state,
+            update_companion_config,
+            set_activity_mode,
+            pomodoro_start,
+            pomodoro_stop,
+            refresh_weather,
+            search_weather_locations,
+            detect_weather_location,
+            upsert_daily_reminder,
+            delete_daily_reminder,
+            snooze_daily_reminder,
+            dismiss_blay_sense,
+            list_notification_history,
+            refresh_developer_snapshot,
+            stop_docker_container,
+            upsert_developer_workspace,
+            delete_developer_workspace,
             get_telemetry,
             test_notification,
             get_wellbeing_state,

@@ -12,7 +12,7 @@ fn theme_id(value: &str) -> ThemeId {
 }
 
 #[test]
-fn seed_creates_nine_builtin_themes_in_stable_order() {
+fn seed_creates_twelve_builtin_themes_in_stable_order() {
     let db = Database::open_in_memory().unwrap();
     let themes = list_themes(db.conn()).unwrap();
 
@@ -29,10 +29,16 @@ fn seed_creates_nine_builtin_themes_in_stable_order() {
             "neon:glass",
             "neon:flat",
             "neon:clay",
+            "mono:flat",
+            "soft:clay",
+            "terminal:flat",
         ]
     );
     assert!(themes.iter().all(|theme| theme.is_builtin));
     assert_eq!(themes[6].name, "Neon Accent");
+    assert_eq!(themes[9].name, "Mono");
+    assert_eq!(themes[10].name, "Soft");
+    assert_eq!(themes[11].name, "Terminal");
 
     let active = get_active_theme(db.conn()).unwrap();
     assert_eq!(active.id.to_string(), DEFAULT_THEME_ID);
@@ -112,7 +118,7 @@ fn reopening_a_database_preserves_the_saved_theme() {
         get_active_theme(reopened.conn()).unwrap().id.to_string(),
         "light:glass"
     );
-    assert_eq!(list_themes(reopened.conn()).unwrap().len(), 9);
+    assert_eq!(list_themes(reopened.conn()).unwrap().len(), 12);
 }
 
 #[test]
@@ -169,4 +175,103 @@ fn settings_reject_non_scalars_bad_keys_and_corrupt_values() {
     .unwrap();
     let error = get_setting(conn, "broken").unwrap_err();
     assert!(matches!(error, StorageError::InvalidSetting { key, .. } if key == "broken"));
+}
+
+#[test]
+fn companion_config_reminders_weather_workspaces_and_rich_notifications_round_trip() {
+    use blay_core::model::companion::{
+        ActivityMode, DailyReminder, DailyReminderKind, DeveloperWorkspace, NotificationPriority,
+        ReminderScheduleType,
+    };
+    use blay_core::model::wellbeing::{NotificationAction, NotificationKind, NotificationSeverity};
+    use blay_storage::repo::companion::{
+        delete_daily_reminder, delete_developer_workspace, insert_rich_notification,
+        list_daily_reminders, list_developer_workspaces, list_rich_notifications,
+        load_companion_config, load_weather_cache, save_companion_config, save_weather_cache,
+        snooze_daily_reminder, upsert_daily_reminder, upsert_developer_workspace, CachedWeatherRow,
+    };
+
+    let db = Database::open_in_memory().unwrap();
+    let conn = db.conn();
+
+    // Default reminders seeded automatically
+    let seeded = list_daily_reminders(conn).unwrap();
+    assert!(seeded.len() >= 7);
+
+    // Config round-trip
+    let mut cfg = load_companion_config(conn).unwrap();
+    assert_eq!(cfg.activity_mode, ActivityMode::Santai);
+    cfg.activity_mode = ActivityMode::Fokus;
+    cfg.prayer.enabled = true;
+    cfg.weather.location_name = "Bandung".to_owned();
+    save_companion_config(conn, &cfg, 1_700_000_000).unwrap();
+    let loaded = load_companion_config(conn).unwrap();
+    assert_eq!(loaded.activity_mode, ActivityMode::Fokus);
+    assert!(loaded.prayer.enabled);
+    assert_eq!(loaded.weather.location_name, "Bandung");
+
+    // Weather cache round-trip
+    assert!(load_weather_cache(conn).unwrap().is_none());
+    let row = CachedWeatherRow {
+        location_name: "Bandung".to_owned(),
+        latitude: -6.9175,
+        longitude: 107.6191,
+        source: "open-meteo".to_owned(),
+        payload_json: "{\"temp\":24}".to_owned(),
+        fetched_at: 1_700_000_123,
+    };
+    save_weather_cache(conn, &row).unwrap();
+    assert_eq!(load_weather_cache(conn).unwrap(), Some(row));
+
+    // Daily reminder CRUD & snooze
+    let custom = DailyReminder {
+        id: "custom_tea".to_owned(),
+        kind: DailyReminderKind::Custom,
+        title: "Teh sore".to_owned(),
+        enabled: true,
+        schedule_type: ReminderScheduleType::FixedTime,
+        interval_min: None,
+        time_hhmm: Some("16:00".to_owned()),
+        days_mask: 127,
+        sound_enabled: true,
+        snoozed_until: None,
+        last_triggered_at: None,
+    };
+    upsert_daily_reminder(conn, &custom, 1_700_000_200).unwrap();
+    assert!(snooze_daily_reminder(conn, "custom_tea", 1_700_000_800, 1_700_000_200).unwrap());
+    assert!(delete_daily_reminder(conn, "custom_tea").unwrap());
+
+    // Developer workspaces CRUD
+    let ws = DeveloperWorkspace {
+        id: "ws_1".to_owned(),
+        name: "blay.me".to_owned(),
+        path: "/tmp/blay".to_owned(),
+        dev_ports: vec![5173, 1420],
+    };
+    upsert_developer_workspace(conn, &ws, 1_700_000_300).unwrap();
+    let workspaces = list_developer_workspaces(conn).unwrap();
+    assert_eq!(workspaces, vec![ws]);
+    assert!(delete_developer_workspace(conn, "ws_1").unwrap());
+
+    // Rich notifications history
+    let id = insert_rich_notification(
+        conn,
+        1_700_000_400,
+        NotificationKind::Prayer,
+        NotificationSeverity::Info,
+        NotificationPriority::Important,
+        Some("prayer_dhuhr"),
+        Some("10 menit menuju Zuhur"),
+        Some("Siapkan wudhu"),
+        NotificationAction::Shown,
+        None,
+        1_700_000_400,
+    )
+    .unwrap();
+    assert!(id > 0);
+    let history = list_rich_notifications(conn, 10).unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].kind, NotificationKind::Prayer);
+    assert_eq!(history[0].priority, NotificationPriority::Important);
+    assert_eq!(history[0].rule_id.as_deref(), Some("prayer_dhuhr"));
 }

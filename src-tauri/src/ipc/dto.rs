@@ -6,7 +6,7 @@
 
 use blay_core::model::capability::{Capability, CapabilityId};
 use blay_core::model::settings::{
-    AppSettings, DisplayMode, Language, PollingConfig, RetentionConfig,
+    AppSettings, DesktopPetConfig, DisplayMode, Language, PollingConfig, RetentionConfig,
 };
 use blay_core::model::telemetry::TelemetrySnapshot;
 use blay_core::model::theme::Theme;
@@ -157,6 +157,44 @@ impl From<&AppSettings> for WellbeingSettingsDto {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DesktopPetSettingsDto {
+    pub enabled: bool,
+    pub free_roaming: bool,
+    pub screen_edge_surprises: bool,
+    pub cursor_interaction: bool,
+    pub random_behaviors: bool,
+    pub smart_reactions: bool,
+    pub always_on_top: bool,
+    pub roaming_speed: f64,
+    pub surprise_frequency: f64,
+    pub interaction_intensity: f64,
+    pub quiet_hours_enabled: bool,
+    pub quiet_hours_start_min: u16,
+    pub quiet_hours_end_min: u16,
+}
+
+impl From<&DesktopPetConfig> for DesktopPetSettingsDto {
+    fn from(pet: &DesktopPetConfig) -> Self {
+        Self {
+            enabled: pet.enabled,
+            free_roaming: pet.free_roaming,
+            screen_edge_surprises: pet.screen_edge_surprises,
+            cursor_interaction: pet.cursor_interaction,
+            random_behaviors: pet.random_behaviors,
+            smart_reactions: pet.smart_reactions,
+            always_on_top: pet.always_on_top,
+            roaming_speed: pet.roaming_speed,
+            surprise_frequency: pet.surprise_frequency,
+            interaction_intensity: pet.interaction_intensity,
+            quiet_hours_enabled: pet.quiet_hours_enabled,
+            quiet_hours_start_min: pet.quiet_hours_start_min,
+            quiet_hours_end_min: pet.quiet_hours_end_min,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SettingsDto {
     pub language: Language,
     pub display_mode: DisplayMode,
@@ -167,6 +205,7 @@ pub struct SettingsDto {
     pub polling: PollingDto,
     pub retention: RetentionDto,
     pub wellbeing: WellbeingSettingsDto,
+    pub desktop_pet: DesktopPetSettingsDto,
 }
 
 impl From<&AppSettings> for SettingsDto {
@@ -181,6 +220,7 @@ impl From<&AppSettings> for SettingsDto {
             polling: PollingDto::from(&settings.polling),
             retention: RetentionDto::from(&settings.retention),
             wellbeing: WellbeingSettingsDto::from(settings),
+            desktop_pet: DesktopPetSettingsDto::from(&settings.desktop_pet),
         }
     }
 }
@@ -324,6 +364,9 @@ pub struct WellbeingStateDto {
     pub focus: FocusSessionDto,
     pub relax: RelaxSessionDto,
     pub notifications: Vec<NotificationRecordDto>,
+    /// Cached OS Do Not Disturb reading (`None` when the platform cannot
+    /// report it). The desktop pet uses this to suppress roaming/surprises.
+    pub dnd_active: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -655,6 +698,12 @@ pub struct WidgetGeometryInput {
     pub always_on_top: Option<bool>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WidgetExpandedInput {
+    pub expanded: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TestNotificationInput {
@@ -686,6 +735,89 @@ pub struct RelaxFinishInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RelaxVolumeInput {
     pub volume: f64,
+}
+
+// ---------------------------------------------------------------------------
+// Desktop pet geometry and cursor bridge
+// ---------------------------------------------------------------------------
+
+/// Full desktop-pet geometry snapshot used by the pet webview on startup and
+/// after monitor/environment changes. All coordinates are physical pixels.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PetGeometryDto {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub scale_factor: f64,
+    pub monitor_name: Option<String>,
+    pub monitors: Vec<MonitorDto>,
+    pub positioning_supported: bool,
+    pub cursor_tracking_supported: bool,
+}
+
+/// Result of a clamped pet move. `clamped_x`/`clamped_y` let the behavior
+/// engine turn around naturally when it reaches a monitor edge.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PetMoveResultDto {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub scale_factor: f64,
+    pub monitor_name: Option<String>,
+    pub clamped_x: bool,
+    pub clamped_y: bool,
+}
+
+/// Requested pet position. `allow_partial` permits intentional screen-edge
+/// peeks while still keeping a visible sliver on the monitor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PetMoveInput {
+    pub x: i32,
+    pub y: i32,
+    pub allow_partial: bool,
+}
+
+/// Enables/disables temporary pointer capture while the user drags/pets the
+/// pet, so click-through cannot interrupt an intentional interaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PetPointerCaptureInput {
+    pub active: bool,
+}
+
+/// Requests the native shell to hide the desktop pet after its walk-out exit
+/// finishes (`resting: true`) and optionally wake it after `restMs` for the
+/// next cameo visit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PetRestingInput {
+    pub resting: bool,
+    #[serde(default)]
+    pub rest_ms: Option<u64>,
+}
+
+/// Global cursor position relative to the pet window, emitted only when the
+/// platform exposes a cheap global pointer query (X11). On other sessions the
+/// pet relies on pointer events inside its own window instead.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PetCursorEvent {
+    /// Cursor position in physical screen coordinates.
+    pub x: i32,
+    pub y: i32,
+    /// True when the cursor is inside the mascot's interactive hitbox.
+    pub over: bool,
+    /// True when the cursor is anywhere inside the pet window.
+    pub inside: bool,
+    pub window_x: i32,
+    pub window_y: i32,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// Serializes a hidden-reason enum to the snake_case wire value used in
@@ -746,6 +878,41 @@ mod tests {
         assert_eq!(json["wellbeing"]["breakDurationMin"], 5);
         assert_eq!(json["wellbeing"]["snoozeMin"], 10);
         assert_eq!(json["wellbeing"]["dailyTargetMin"], 480);
+        assert_eq!(json["desktopPet"]["enabled"], true);
+        assert_eq!(json["desktopPet"]["freeRoaming"], true);
+        assert_eq!(json["desktopPet"]["screenEdgeSurprises"], true);
+        assert_eq!(json["desktopPet"]["cursorInteraction"], true);
+        assert_eq!(json["desktopPet"]["randomBehaviors"], true);
+        assert_eq!(json["desktopPet"]["smartReactions"], true);
+        assert_eq!(json["desktopPet"]["alwaysOnTop"], true);
+        assert_eq!(json["desktopPet"]["roamingSpeed"], 1.0);
+        assert_eq!(json["desktopPet"]["surpriseFrequency"], 0.25);
+        assert_eq!(json["desktopPet"]["interactionIntensity"], 0.5);
+        assert_eq!(json["desktopPet"]["quietHoursEnabled"], false);
+        assert_eq!(json["desktopPet"]["quietHoursStartMin"], 1320);
+        assert_eq!(json["desktopPet"]["quietHoursEndMin"], 420);
+    }
+
+    #[test]
+    fn pet_move_inputs_are_strict_and_camel_case() {
+        let parsed: PetMoveInput =
+            serde_json::from_str(r#"{"x":10,"y":-20,"allowPartial":true}"#).unwrap();
+        assert_eq!((parsed.x, parsed.y, parsed.allow_partial), (10, -20, true));
+        assert!(serde_json::from_str::<PetMoveInput>(r#"{"x":10,"y":20}"#).is_err());
+        assert!(serde_json::from_str::<PetMoveInput>(
+            r#"{"x":10,"y":20,"allowPartial":false,"extra":1}"#
+        )
+        .is_err());
+        let capture: PetPointerCaptureInput = serde_json::from_str(r#"{"active":true}"#).unwrap();
+        assert!(capture.active);
+        assert!(serde_json::from_str::<PetPointerCaptureInput>(r#"{"active":1}"#).is_err());
+
+        let rest: PetRestingInput =
+            serde_json::from_str(r#"{"resting":true,"restMs":75000}"#).unwrap();
+        assert_eq!((rest.resting, rest.rest_ms), (true, Some(75_000)));
+        assert!(
+            serde_json::from_str::<PetRestingInput>(r#"{"resting":true,"unknown":1}"#).is_err()
+        );
     }
 
     #[test]
@@ -827,6 +994,7 @@ mod tests {
                     source: None,
                 },
                 notifications: Vec::new(),
+                dnd_active: None,
             },
             monitors: Vec::new(),
             environment_notes: Vec::new(),

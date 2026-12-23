@@ -30,7 +30,12 @@ pub async fn bootstrap(
 ) -> Result<BootstrapPayload, AppError> {
     ensure_window(
         &window,
-        &[WindowKind::Main, WindowKind::Widget, WindowKind::Relax],
+        &[
+            WindowKind::Main,
+            WindowKind::Widget,
+            WindowKind::Relax,
+            WindowKind::Pet,
+        ],
     )?;
 
     tauri::async_runtime::spawn_blocking(move || {
@@ -84,6 +89,7 @@ pub async fn bootstrap(
                     source: None,
                 },
                 notifications: Vec::new(),
+                dnd_active: None,
             },
         };
 

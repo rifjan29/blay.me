@@ -51,7 +51,7 @@ pub fn set_theme_selection(
     state: State<'_, AppState>,
     input: ThemeSelectionInput,
 ) -> Result<ThemeSelectionDto, AppError> {
-    ensure_window(&window, &[WindowKind::Main])?;
+    ensure_window(&window, &[WindowKind::Main, WindowKind::Widget])?;
 
     let theme_id = parse_theme_id(&input.theme_id)?;
     let follows_system = input.follow_system;

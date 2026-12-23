@@ -42,7 +42,10 @@ fn fresh_database_contains_every_planned_table_and_index() {
         [
             "activity_sessions",
             "break_sessions",
+            "companion_state",
+            "daily_reminders",
             "daily_statistics",
+            "developer_workspaces",
             "focus_sessions",
             "hourly_statistics",
             "notification_history",
@@ -50,6 +53,7 @@ fn fresh_database_contains_every_planned_table_and_index() {
             "settings",
             "system_snapshots",
             "themes",
+            "weather_cache",
             "window_state",
         ]
     );
@@ -62,10 +66,11 @@ fn fresh_database_contains_every_planned_table_and_index() {
             "idx_activity_sessions_started",
             "idx_break_sessions_started",
             "idx_focus_sessions_started",
+            "idx_notification_history_rule_ts",
             "idx_notification_history_ts",
         ]
     );
-    assert_eq!(db.schema_version().unwrap(), 2);
+    assert_eq!(db.schema_version().unwrap(), 4);
 }
 
 #[test]
@@ -137,11 +142,11 @@ fn schema_constraints_reject_invalid_rows() {
 #[test]
 fn applying_migrations_twice_is_idempotent() {
     let mut conn = Connection::open_in_memory().unwrap();
-    assert_eq!(apply(&mut conn, MIGRATIONS).unwrap(), vec![1, 2]);
-    assert_eq!(latest_applied(&conn).unwrap(), 2);
+    assert_eq!(apply(&mut conn, MIGRATIONS).unwrap(), vec![1, 2, 3, 4]);
+    assert_eq!(latest_applied(&conn).unwrap(), 4);
 
     assert!(apply(&mut conn, MIGRATIONS).unwrap().is_empty());
-    assert_eq!(latest_applied(&conn).unwrap(), 2);
+    assert_eq!(latest_applied(&conn).unwrap(), 4);
 }
 
 #[test]
@@ -218,7 +223,7 @@ fn a_newer_schema_from_a_future_build_is_rejected() {
         error,
         StorageError::SchemaTooNew {
             found: 999,
-            supported: 2
+            supported: 4
         }
     ));
 }
@@ -275,9 +280,13 @@ fn existing_v1_database_upgrades_to_v2_without_losing_data() {
     )
     .unwrap();
 
-    assert_eq!(apply(&mut conn, MIGRATIONS).unwrap(), vec![2]);
-    assert_eq!(latest_applied(&conn).unwrap(), 2);
+    assert_eq!(apply(&mut conn, MIGRATIONS).unwrap(), vec![2, 3, 4]);
+    assert_eq!(latest_applied(&conn).unwrap(), 4);
     assert!(table_exists(&conn, "window_state"));
+    assert!(table_exists(&conn, "companion_state"));
+    assert!(table_exists(&conn, "daily_reminders"));
+    assert!(table_exists(&conn, "weather_cache"));
+    assert!(table_exists(&conn, "developer_workspaces"));
     let theme_count: i64 = conn
         .query_row("SELECT COUNT(*) FROM themes", [], |row| row.get(0))
         .unwrap();
@@ -294,6 +303,12 @@ fn window_state_schema_enforces_labels_and_positive_dimensions() {
         [],
     );
     assert!(good.is_ok());
+    let pet = conn.execute(
+        "INSERT INTO window_state (window_label, x, y, width, height, monitor_name, scale_factor, updated_at)
+         VALUES ('pet', 10, 20, 128, 128, NULL, 1.0, 1)",
+        [],
+    );
+    assert!(pet.is_ok());
     let bad_label = conn.execute(
         "INSERT INTO window_state (window_label, x, y, width, height, monitor_name, scale_factor, updated_at)
          VALUES ('relax', 0, 0, 100, 100, NULL, 1.0, 1)",

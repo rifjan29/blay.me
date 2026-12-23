@@ -7,12 +7,13 @@ use super::settings::{
     WIDGET_HEIGHT_LOGICAL, WIDGET_WIDTH_DEFAULT, WIDGET_WIDTH_MAX, WIDGET_WIDTH_MIN,
 };
 
-/// The three logical windows of the desktop app. Tray is not a window.
+/// The logical windows of the desktop app. Tray is not a window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WindowKind {
     Main,
     Widget,
     Relax,
+    Pet,
 }
 
 impl WindowKind {
@@ -21,6 +22,7 @@ impl WindowKind {
             Self::Main => "main",
             Self::Widget => "widget",
             Self::Relax => "relax",
+            Self::Pet => "pet",
         }
     }
 
@@ -29,6 +31,7 @@ impl WindowKind {
             "main" => Some(Self::Main),
             "widget" => Some(Self::Widget),
             "relax" => Some(Self::Relax),
+            "pet" => Some(Self::Pet),
             _ => None,
         }
     }
@@ -474,6 +477,101 @@ pub fn resolve_widget_rect_defaults(
     )
 }
 
+/// Default desktop-pet window size in logical pixels.
+pub const PET_WINDOW_SIZE_LOGICAL: f64 = 128.0;
+/// Minimum physical pixels of the pet window that must remain inside a monitor
+/// even during intentional screen-edge peeking. Guarantees the mascot can
+/// never be moved completely off-screen.
+pub const PET_MIN_VISIBLE_LOGICAL: f64 = 18.0;
+
+/// Pure desktop-pet window position resolver.
+///
+/// Coordinates are physical pixels. When `allow_partial` is false (normal
+/// roaming and drag), the whole pet window is clamped inside the selected
+/// monitor's work area. When `allow_partial` is true (screen-edge peeks), the
+/// window may hang off an edge but at least `min_visible` pixels stay on the
+/// monitor. The monitor is chosen by the window's centre, falling back to the
+/// containing monitor and finally the primary monitor.
+pub fn resolve_pet_position(
+    desired_x: i32,
+    desired_y: i32,
+    width: u32,
+    height: u32,
+    monitors: &[MonitorInfo],
+    allow_partial: bool,
+    min_visible: i32,
+) -> PhysicalRect {
+    let width = width.max(1);
+    let height = height.max(1);
+    let Some(primary) = primary_or_first_opt(monitors) else {
+        return PhysicalRect {
+            x: desired_x,
+            y: desired_y,
+            width,
+            height,
+            monitor_name: None,
+            scale_factor: 1.0,
+        };
+    };
+    let center_x = i64::from(desired_x) + i64::from(width) / 2;
+    let center_y = i64::from(desired_y) + i64::from(height) / 2;
+    let monitor = monitors
+        .iter()
+        .find(|monitor| {
+            center_x >= i64::from(monitor.x)
+                && center_x < i64::from(monitor.x) + i64::from(monitor.width)
+                && center_y >= i64::from(monitor.y)
+                && center_y < i64::from(monitor.y) + i64::from(monitor.height)
+        })
+        .or_else(|| {
+            monitors.iter().find(|monitor| {
+                i64::from(desired_x) >= i64::from(monitor.x)
+                    && i64::from(desired_x) < i64::from(monitor.x) + i64::from(monitor.width)
+                    && i64::from(desired_y) >= i64::from(monitor.y)
+                    && i64::from(desired_y) < i64::from(monitor.y) + i64::from(monitor.height)
+            })
+        })
+        .unwrap_or(primary);
+
+    let mon_left = i64::from(monitor.x);
+    let mon_top = i64::from(monitor.y);
+    let mon_right = mon_left + i64::from(monitor.width);
+    let mon_bottom = mon_top + i64::from(monitor.height);
+    let visible = i64::from(min_visible.max(2)).min(i64::from(width.min(height)));
+
+    let (low_x, high_x, low_y, high_y) = if allow_partial {
+        (
+            mon_left - i64::from(width) + visible,
+            mon_right - visible,
+            mon_top - i64::from(height) + visible,
+            mon_bottom - visible,
+        )
+    } else {
+        (
+            mon_left,
+            (mon_right - i64::from(width)).max(mon_left),
+            mon_top,
+            (mon_bottom - i64::from(height)).max(mon_top),
+        )
+    };
+
+    PhysicalRect {
+        x: clamp_i32(i64::from(desired_x), low_x, high_x),
+        y: clamp_i32(i64::from(desired_y), low_y, high_y),
+        width,
+        height,
+        monitor_name: monitor.name.clone(),
+        scale_factor: monitor.scale_factor.max(0.25),
+    }
+}
+
+fn primary_or_first_opt(monitors: &[MonitorInfo]) -> Option<&MonitorInfo> {
+    if monitors.is_empty() {
+        return None;
+    }
+    Some(primary_or_first(monitors))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -510,8 +608,50 @@ mod tests {
         assert_eq!(WindowKind::from_label("main"), Some(WindowKind::Main));
         assert_eq!(WindowKind::from_label("widget"), Some(WindowKind::Widget));
         assert_eq!(WindowKind::from_label("relax"), Some(WindowKind::Relax));
+        assert_eq!(WindowKind::from_label("pet"), Some(WindowKind::Pet));
         assert_eq!(WindowKind::from_label("settings"), None);
         assert_eq!(WindowKind::from_label("MAIN"), None);
+    }
+
+    #[test]
+    fn pet_position_is_clamped_inside_the_active_monitor() {
+        let monitors = two_monitors();
+        let rect = resolve_pet_position(-400, 5000, 128, 128, &monitors, false, 18);
+        assert_eq!((rect.x, rect.y), (0, 1080 - 128));
+        assert_eq!(rect.monitor_name.as_deref(), Some("eDP-1"));
+
+        let rect = resolve_pet_position(2000, 100, 128, 128, &monitors, false, 18);
+        assert_eq!((rect.x, rect.y), (2000, 100));
+        assert_eq!(rect.monitor_name.as_deref(), Some("HDMI-1"));
+
+        // Off every monitor: falls back to the primary monitor.
+        let rect = resolve_pet_position(9000, 500, 128, 128, &monitors, false, 18);
+        assert_eq!(rect.x, 1920 - 128);
+        assert_eq!(rect.y, 500);
+        assert_eq!(rect.monitor_name.as_deref(), Some("eDP-1"));
+
+        // Centre inside the secondary monitor, but beyond its right edge.
+        let rect = resolve_pet_position(4400, 300, 128, 128, &monitors, false, 18);
+        assert_eq!(rect.x, 1920 + 2560 - 128);
+        assert_eq!(rect.y, 300);
+        assert_eq!(rect.monitor_name.as_deref(), Some("HDMI-1"));
+    }
+
+    #[test]
+    fn pet_edge_peek_keeps_a_visible_sliver_on_screen() {
+        let monitors = two_monitors();
+        // Mostly hidden above the top edge: only 18 px remains visible.
+        let peek = resolve_pet_position(400, -1000, 128, 128, &monitors, true, 18);
+        assert_eq!(peek.y, -128 + 18);
+        assert_eq!(peek.x, 400);
+        // Fully hidden requests are still clamped to the minimum sliver.
+        let right = resolve_pet_position(9999, 300, 128, 128, &monitors, true, 18);
+        assert_eq!(right.x, 1920 - 18);
+        // Normal mode still requires the entire window on-screen. With its
+        // contact point on the primary monitor, it is clamped to that edge.
+        let normal = resolve_pet_position(1800, 300, 128, 128, &monitors, false, 18);
+        assert_eq!(normal.x, 1920 - 128);
+        assert_eq!(normal.monitor_name.as_deref(), Some("eDP-1"));
     }
 
     #[test]

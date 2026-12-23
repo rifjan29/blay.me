@@ -6,6 +6,7 @@ import { useBootstrap } from "./lib/useBootstrap";
 import { ThemeProvider } from "./theme/ThemeProvider";
 import { themeFromId, type ThemeSelection } from "./theme/themes";
 import { DashboardApp } from "./windows/DashboardApp";
+import { PetApp } from "./windows/PetApp";
 import { RelaxApp } from "./windows/RelaxApp";
 import { WidgetApp } from "./windows/WidgetApp";
 
@@ -53,11 +54,16 @@ function CenteredState({
   );
 }
 
-function getWindowType(): "main" | "widget" | "relax" {
+function getWindowType(): "main" | "widget" | "relax" | "pet" {
   if (typeof window === "undefined") return "main";
   const params = new URLSearchParams(window.location.search);
   const value = params.get("window");
-  if (value === "widget" || value === "relax" || value === "main") {
+  if (
+    value === "widget" ||
+    value === "relax" ||
+    value === "pet" ||
+    value === "main"
+  ) {
     return value;
   }
   return "main";
@@ -71,6 +77,10 @@ export default function App() {
   useLayoutEffect(() => {
     document.documentElement.dataset.window = windowType;
   }, [windowType]);
+
+  if (windowType === "pet" && state.status !== "ready") {
+    return <div className="pet-root" aria-hidden="true" />;
+  }
 
   if (state.status === "loading") {
     return (
@@ -105,6 +115,9 @@ export default function App() {
   const payload = state.data;
   const activeTheme: ThemeSelection | null = themeFromId(payload.activeTheme.id);
   if (!activeTheme) {
+    if (windowType === "pet") {
+      return <div className="pet-root" aria-hidden="true" />;
+    }
     return (
       <CenteredState
         title={messages.app.invalidThemeTitle}
@@ -138,6 +151,13 @@ export default function App() {
             initialGeometry={payload.widgetGeometry}
             settings={payload.settings}
             initialWellbeing={payload.initialWellbeing}
+          />
+        )}
+        {windowType === "pet" && (
+          <PetApp
+            settings={payload.settings}
+            initialWellbeing={payload.initialWellbeing}
+            monitors={payload.monitors}
           />
         )}
         {windowType === "main" && <DashboardApp payload={payload} />}

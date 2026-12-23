@@ -121,7 +121,7 @@ fn delete_metrics_history_clears_metrics_but_keeps_wellbeing_and_settings() {
 
     let settings = load_app_settings(conn).unwrap();
     assert!(!settings.notifications_enabled);
-    assert_eq!(list_themes(conn).unwrap().len(), 9);
+    assert_eq!(list_themes(conn).unwrap().len(), 12);
 }
 
 #[test]
@@ -204,7 +204,7 @@ fn delete_all_history_clears_every_history_table_but_keeps_configuration() {
         blay_core::model::settings::DisplayMode::TrayOnly
     );
     assert_eq!(get_active_theme(conn).unwrap().id.to_string(), "dark:glass");
-    assert_eq!(count(conn, "themes"), 9);
+    assert_eq!(count(conn, "themes"), 12);
 }
 
 #[test]

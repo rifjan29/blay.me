@@ -6,12 +6,18 @@
 
 #![forbid(unsafe_code)]
 
+mod blay_sense;
 mod input;
 mod output;
 mod rules;
 mod scoring;
 mod thresholds;
 
+pub use blay_sense::{
+    evaluate_blay_sense, is_in_quiet_hours, BlaySenseEvaluation, BlaySenseInput,
+    BlaySenseSuggestion, DevContainerAlertSignal, DueReminderSignal, GateDecision, MascotMood,
+    NotificationGate, PrayerAlertSignal,
+};
 pub use input::{DimensionId, DimensionReasons, EvalInput, TopProcessSummary};
 pub use output::{Category, DimensionEvaluation, Evaluation, MetricUnit, Recommendation, Severity};
 pub use thresholds::{

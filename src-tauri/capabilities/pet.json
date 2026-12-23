@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "pet-capability",
+  "description": "Minimal capability for the transparent desktop pet window. Event subscription only; all window operations go through validated Rust commands.",
+  "windows": ["pet"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

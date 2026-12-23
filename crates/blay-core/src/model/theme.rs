@@ -4,12 +4,17 @@ use std::str::FromStr;
 /// Default active theme on a new database.
 pub const DEFAULT_THEME_ID: &str = "dark:glass";
 
-/// The three color themes. Surface style is a separate axis.
+/// Built-in color themes. Surface style is a separate axis; `Mono`, `Soft`,
+/// and `Terminal` each ship a signature curated surface (`mono:flat`,
+/// `soft:clay`, `terminal:flat`) alongside the nine original combinations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ThemeColor {
     Dark,
     Light,
     Neon,
+    Mono,
+    Soft,
+    Terminal,
 }
 
 impl ThemeColor {
@@ -18,6 +23,9 @@ impl ThemeColor {
             Self::Dark => "dark",
             Self::Light => "light",
             Self::Neon => "neon",
+            Self::Mono => "mono",
+            Self::Soft => "soft",
+            Self::Terminal => "terminal",
         }
     }
 
@@ -26,6 +34,9 @@ impl ThemeColor {
             "dark" => Some(Self::Dark),
             "light" => Some(Self::Light),
             "neon" => Some(Self::Neon),
+            "mono" => Some(Self::Mono),
+            "soft" => Some(Self::Soft),
+            "terminal" => Some(Self::Terminal),
             _ => None,
         }
     }
@@ -139,6 +150,9 @@ impl Theme {
             (ThemeColor::Neon, SurfaceStyle::Glass) => "Neon Accent",
             (ThemeColor::Neon, SurfaceStyle::Flat) => "Neon Flat",
             (ThemeColor::Neon, SurfaceStyle::Clay) => "Neon Clay",
+            (ThemeColor::Mono, _) => "Mono",
+            (ThemeColor::Soft, _) => "Soft",
+            (ThemeColor::Terminal, _) => "Terminal",
         };
         Self {
             id: ThemeId::new(color, surface),
@@ -147,11 +161,24 @@ impl Theme {
         }
     }
 
-    /// All nine built-in combinations in color-major order.
-    pub fn builtins() -> [Self; 9] {
-        let colors = [ThemeColor::Dark, ThemeColor::Light, ThemeColor::Neon];
-        let surfaces = [SurfaceStyle::Glass, SurfaceStyle::Flat, SurfaceStyle::Clay];
-        std::array::from_fn(|index| Self::builtin(colors[index / 3], surfaces[index % 3]))
+    /// All twelve built-in themes: the nine original color × surface
+    /// combinations plus the three curated signature themes (`Mono`, `Soft`,
+    /// `Terminal`).
+    pub fn builtins() -> [Self; 12] {
+        [
+            Self::builtin(ThemeColor::Dark, SurfaceStyle::Glass),
+            Self::builtin(ThemeColor::Dark, SurfaceStyle::Flat),
+            Self::builtin(ThemeColor::Dark, SurfaceStyle::Clay),
+            Self::builtin(ThemeColor::Light, SurfaceStyle::Glass),
+            Self::builtin(ThemeColor::Light, SurfaceStyle::Flat),
+            Self::builtin(ThemeColor::Light, SurfaceStyle::Clay),
+            Self::builtin(ThemeColor::Neon, SurfaceStyle::Glass),
+            Self::builtin(ThemeColor::Neon, SurfaceStyle::Flat),
+            Self::builtin(ThemeColor::Neon, SurfaceStyle::Clay),
+            Self::builtin(ThemeColor::Mono, SurfaceStyle::Flat),
+            Self::builtin(ThemeColor::Soft, SurfaceStyle::Clay),
+            Self::builtin(ThemeColor::Terminal, SurfaceStyle::Flat),
+        ]
     }
 }
 
@@ -186,7 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn builds_the_nine_builtin_combinations() {
+    fn builds_the_twelve_builtin_combinations() {
         let themes = Theme::builtins();
         let ids: Vec<String> = themes.iter().map(|theme| theme.id.to_string()).collect();
         assert_eq!(
@@ -201,10 +228,16 @@ mod tests {
                 "neon:glass",
                 "neon:flat",
                 "neon:clay",
+                "mono:flat",
+                "soft:clay",
+                "terminal:flat",
             ]
         );
         assert_eq!(themes[0].name, "Dark Glass");
         assert_eq!(themes[6].name, "Neon Accent");
+        assert_eq!(themes[9].name, "Mono");
+        assert_eq!(themes[10].name, "Soft");
+        assert_eq!(themes[11].name, "Terminal");
         assert!(themes.iter().all(|theme| theme.is_builtin));
     }
 }

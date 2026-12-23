@@ -46,7 +46,15 @@ pub fn list_themes(conn: &Connection) -> Result<Vec<Theme>, StorageError> {
     let sql = format!(
         "SELECT {THEME_COLUMNS} FROM themes
          ORDER BY
-            CASE color_theme WHEN 'dark' THEN 0 WHEN 'light' THEN 1 WHEN 'neon' THEN 2 ELSE 3 END,
+            CASE color_theme
+                WHEN 'dark' THEN 0
+                WHEN 'light' THEN 1
+                WHEN 'neon' THEN 2
+                WHEN 'mono' THEN 3
+                WHEN 'soft' THEN 4
+                WHEN 'terminal' THEN 5
+                ELSE 6
+            END,
             CASE surface_style WHEN 'glass' THEN 0 WHEN 'flat' THEN 1 WHEN 'clay' THEN 2 ELSE 3 END,
             id"
     );

@@ -19,6 +19,10 @@ blay-storage = { path = "../crates/blay-storage" }
 blay-monitoring = { path = "../crates/blay-monitoring" }
 blay-recommendations = { path = "../crates/blay-recommendations" }
 blay-wellbeing = { path = "../crates/blay-wellbeing" }
+blay-prayer = { path = "../crates/blay-prayer" }
+blay-weather = { path = "../crates/blay-weather" }
+blay-dev = { path = "../crates/blay-dev" }
+chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

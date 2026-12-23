@@ -18,3 +18,4 @@ Format: Context → Decision → Consequences → Alternatives → Status.
 | [ADR-0010](ADR-0010-relax-procedural-media.md) | Relax Mode: procedural scenes & Web Audio | Proposed |
 | [ADR-0011](ADR-0011-recommendations-health-score.md) | Rule-based recommendations & transparent health score | Proposed |
 | [ADR-0012](ADR-0012-testing-ci-release-gates.md) | Testing strategy, CI matrix, release gates | Proposed |
+| [ADR-0013](ADR-0013-companion-v2-opt-in-modules.md) | Companion v2 opt-in modules, Blay Sense & side-by-side drawer | Accepted |

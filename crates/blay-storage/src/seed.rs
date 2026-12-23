@@ -39,5 +39,7 @@ pub fn seed_builtin_data(conn: &Connection, now_unix: i64) -> Result<(), Storage
         params![THEME_FOLLOW_SYSTEM_KEY, now_unix],
     )?;
 
+    crate::repo::companion::seed_default_reminders(conn, now_unix)?;
+
     Ok(())
 }

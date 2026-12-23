@@ -174,6 +174,8 @@ pub fn environment_notes() -> Vec<String> {
             SessionKind::Wayland => vec![
                 "Wayland session: the compositor controls window positioning and always-on-top. The widget can still be dragged, and its width/opacity are saved.".to_owned(),
                 "Wayland session: fullscreen auto-hide detection is unavailable; Auto-hide falls back to Floating.".to_owned(),
+                "Wayland session: the desktop pet uses a click-through horizontal stage to walk in, react briefly, and walk away before hiding.".to_owned(),
+                "Wayland session: the compositor owns top-level window placement, so pet motion runs inside its click-through stage.".to_owned(),
             ],
             SessionKind::X11 => {
                 if compositor_active() {
@@ -201,6 +203,68 @@ pub fn environment_notes() -> Vec<String> {
     #[cfg(not(target_os = "linux"))]
     {
         Vec::new()
+    }
+}
+
+/// Whether global cursor queries are available in this session. Linux X11 uses
+/// `x11rb::query_pointer`; Windows and macOS use Tauri's native `cursor_position`.
+/// Wayland intentionally disallows global cursor queries and returns `false`.
+pub fn cursor_tracking_supported() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        matches!(
+            foreground::linux::detect_session(),
+            foreground::linux::SessionKind::X11
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
+/// Best-effort global cursor position in root/screen coordinates.
+///
+/// Only X11 sessions expose this cheaply; Wayland, headless sessions, and
+/// other platforms return `None` so the desktop pet falls back to pointer
+/// events inside its own window and never assumes unavailable input access.
+pub fn cursor_position() -> Option<(i32, i32)> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::sync::{Mutex, OnceLock};
+        use x11rb::connection::Connection;
+        use x11rb::protocol::xproto::ConnectionExt;
+        use x11rb::rust_connection::RustConnection;
+
+        if !matches!(
+            foreground::linux::detect_session(),
+            foreground::linux::SessionKind::X11
+        ) {
+            return None;
+        }
+        static CONNECTION: OnceLock<Mutex<Option<(RustConnection, usize)>>> = OnceLock::new();
+        let cell = CONNECTION.get_or_init(|| Mutex::new(x11rb::connect(None).ok()));
+        let mut guard = cell.lock().ok()?;
+        let query = |entry: &(RustConnection, usize)| -> Option<(i32, i32)> {
+            let (conn, screen_num) = entry;
+            let screen = conn.setup().roots.get(*screen_num)?;
+            let reply = conn.query_pointer(screen.root).ok()?.reply().ok()?;
+            reply
+                .same_screen
+                .then_some((i32::from(reply.root_x), i32::from(reply.root_y)))
+        };
+        if let Some(entry) = guard.as_ref() {
+            if let Some(position) = query(entry) {
+                return Some(position);
+            }
+        }
+        // Reconnect once when the cached X11 connection went stale.
+        *guard = x11rb::connect(None).ok();
+        guard.as_ref().and_then(query)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
     }
 }
 

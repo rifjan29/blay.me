@@ -456,6 +456,7 @@ impl WellbeingRuntime {
                 Err(error) => tracing::debug!(error = %error, "app:toast emit failed"),
             }
         }
+        self.window_manager.schedule_pet_wake_now();
 
         if delivered {
             let client = self.db_client.clone();
@@ -502,6 +503,14 @@ impl WellbeingRuntime {
             .unwrap_or(false)
     }
 
+    fn pet_visible(&self) -> bool {
+        self.window_manager
+            .visibility_map()
+            .get(&WindowLabel::Pet)
+            .copied()
+            .unwrap_or(false)
+    }
+
     /// Emits the current state to visible wellbeing windows (including the
     /// floating widget so it shows live screen time, AC-WIDGET-01/09) and
     /// refreshes the tray screen-time label.
@@ -525,6 +534,13 @@ impl WellbeingRuntime {
         if self.relax_visible() {
             if let Err(error) = self.app.emit_to("relax", "wellbeing:update", &dto) {
                 tracing::debug!(error = %error, "wellbeing:update emit to relax failed");
+            }
+        }
+        if self.pet_visible()
+            || (dto.break_schedule.reminder_pending && self.window_manager.pet_can_receive_alerts())
+        {
+            if let Err(error) = self.app.emit_to("pet", "wellbeing:update", &dto) {
+                tracing::debug!(error = %error, "wellbeing:update emit to pet failed");
             }
         }
     }
@@ -578,6 +594,7 @@ impl WellbeingRuntime {
             .unwrap_or_else(|| DailyStatisticsDto::zero(&today_key));
 
         let inner = self.lock();
+        let dnd_active = inner.last_dnd.and_then(|(_, value)| value);
         let state = inner.engine.state();
         let schedule = inner.engine.break_schedule();
         let daily_target_secs = inner.config.daily_target_secs;
@@ -625,6 +642,7 @@ impl WellbeingRuntime {
                 .iter()
                 .map(NotificationRecordDto::from)
                 .collect(),
+            dnd_active,
         })
     }
 

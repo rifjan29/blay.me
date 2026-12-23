@@ -5,7 +5,7 @@ use crate::error::StorageError;
 
 fn validate_label(label: &str) -> Result<(), StorageError> {
     match label {
-        "main" | "widget" => Ok(()),
+        "main" | "widget" | "pet" => Ok(()),
         other => Err(StorageError::InvalidWindowLabel(other.to_owned())),
     }
 }
@@ -24,7 +24,7 @@ fn validate_state(state: &SavedWindowState) -> Result<(), StorageError> {
     Ok(())
 }
 
-/// Reads the last saved geometry for `main` or `widget`.
+/// Reads the last saved geometry for `main`, `widget`, or `pet`.
 pub fn get_window_state(
     conn: &Connection,
     label: &str,
@@ -73,7 +73,7 @@ pub fn get_window_state(
     }))
 }
 
-/// Inserts or updates the saved geometry for `main` or `widget`.
+/// Inserts or updates the saved geometry for `main`, `widget`, or `pet`.
 pub fn save_window_state(
     conn: &Connection,
     label: &str,

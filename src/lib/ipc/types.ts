@@ -55,6 +55,22 @@ export interface RetentionDto {
   activityDays: number;
 }
 
+export interface DesktopPetSettingsDto {
+  enabled: boolean;
+  freeRoaming: boolean;
+  screenEdgeSurprises: boolean;
+  cursorInteraction: boolean;
+  randomBehaviors: boolean;
+  smartReactions: boolean;
+  alwaysOnTop: boolean;
+  roamingSpeed: number;
+  surpriseFrequency: number;
+  interactionIntensity: number;
+  quietHoursEnabled: boolean;
+  quietHoursStartMin: number;
+  quietHoursEndMin: number;
+}
+
 export interface SettingsDto {
   language: Language;
   displayMode: DisplayMode;
@@ -65,6 +81,7 @@ export interface SettingsDto {
   polling: PollingDto;
   retention: RetentionDto;
   wellbeing: WellbeingSettingsDto;
+  desktopPet: DesktopPetSettingsDto;
 }
 
 export type SettingKey =
@@ -94,7 +111,20 @@ export type SettingKey =
   | "wellbeingSnoozeMin"
   | "wellbeingBreakNotifications"
   | "relaxVolume"
-  | "wellbeingDailyTargetMin";
+  | "wellbeingDailyTargetMin"
+  | "desktopPetEnabled"
+  | "petFreeRoaming"
+  | "petScreenEdgeSurprises"
+  | "petCursorInteraction"
+  | "petRandomBehaviors"
+  | "petSmartReactions"
+  | "petAlwaysOnTop"
+  | "petRoamingSpeed"
+  | "petSurpriseFrequency"
+  | "petInteractionIntensity"
+  | "petQuietHoursEnabled"
+  | "petQuietHoursStartMin"
+  | "petQuietHoursEndMin";
 
 export interface SettingUpdateInput {
   key: SettingKey;
@@ -287,8 +317,69 @@ export interface WindowStateEvent {
   widgetHiddenReasons: string[];
   widgetVisible: boolean;
   widgetCollapsed: boolean;
+  widgetExpanded?: boolean;
   mainVisible: boolean;
   relaxVisible: boolean;
+  petVisible?: boolean;
+  petHiddenReasons?: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Desktop pet DTOs
+// ---------------------------------------------------------------------------
+
+export type PetStateName =
+  | "IDLE"
+  | "WALKING"
+  | "RUNNING"
+  | "SITTING"
+  | "SLEEPING"
+  | "WAKING_UP"
+  | "STRETCHING"
+  | "JUMPING"
+  | "HAPPY"
+  | "CURIOUS"
+  | "THINKING"
+  | "SURPRISED"
+  | "PLAYFUL"
+  | "SHY"
+  | "EXCITED"
+  | "RELAXED"
+  | "FOCUSED"
+  | "CONCERNED";
+
+export interface PetGeometryDto {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scaleFactor: number;
+  monitorName: string | null;
+  monitors: MonitorDto[];
+  positioningSupported: boolean;
+  cursorTrackingSupported: boolean;
+}
+
+export interface PetMoveResultDto {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scaleFactor: number;
+  monitorName: string | null;
+  clampedX: boolean;
+  clampedY: boolean;
+}
+
+export interface PetCursorEvent {
+  x: number;
+  y: number;
+  over: boolean;
+  inside: boolean;
+  windowX: number;
+  windowY: number;
+  width: number;
+  height: number;
 }
 
 export type WindowAction =
@@ -379,7 +470,12 @@ export type NotificationKind =
   | "thermal"
   | "storage"
   | "battery"
-  | "system";
+  | "system"
+  | "weather"
+  | "prayer"
+  | "reminder"
+  | "developer"
+  | "focus";
 export type NotificationSeverity = "info" | "warning" | "critical";
 export type NotificationAction =
   | "shown"
@@ -456,6 +552,8 @@ export interface WellbeingStateDto {
   focus: FocusSessionDto;
   relax: RelaxSessionDto;
   notifications: NotificationRecordDto[];
+  /** Cached OS Do Not Disturb reading (`null` when unsupported). */
+  dndActive?: boolean | null;
 }
 
 export interface BreakStartedDto {
@@ -576,4 +674,363 @@ export interface RestoreBackupInput {
 export interface RestoreBackupDto {
   settings: SettingsDto;
   theme: ThemeSelectionDto;
+}
+
+// ---------------------------------------------------------------------------
+// Companion v2 DTOs (ActivityMode, Pomodoro, Weather, Prayer, Life, Sense, Dev)
+// ---------------------------------------------------------------------------
+
+export type ActivityMode = "santai" | "fokus";
+export type PomodoroPhase = "idle" | "work" | "break";
+export type NotificationPriority = "critical" | "important" | "normal" | "low";
+export type MascotFrequency = "quiet" | "balanced" | "lively";
+export type CompanionMascotMood =
+  | "happy"
+  | "sleepy"
+  | "focus"
+  | "relaxed"
+  | "concerned"
+  | "excited"
+  | "celebrating"
+  | "rainy"
+  | "low_battery"
+  | "high_cpu"
+  | "high_ram"
+  | "break_time";
+
+export interface PomodoroConfig {
+  workMin: number;
+  breakMin: number;
+  autoBreakReminder: boolean;
+}
+
+export interface ModuleVisibility {
+  life: boolean;
+  prayer: boolean;
+  weather: boolean;
+  focus: boolean;
+  developer: boolean;
+}
+
+export interface NotificationIntelligenceConfig {
+  dndEnabled: boolean;
+  quietHoursEnabled: boolean;
+  quietStartHhmm: string;
+  quietEndHhmm: string;
+  cooldownMinutes: number;
+  soundEnabled: boolean;
+  mascotFrequency: MascotFrequency;
+  allowImportantInFocus: boolean;
+}
+
+export interface WeatherConfig {
+  enabled: boolean;
+  locationName: string;
+  latitude: number;
+  longitude: number;
+  autoLocationConsent: boolean;
+  rainAlertsEnabled: boolean;
+  extremeAlertsEnabled: boolean;
+  refreshIntervalMin: number;
+}
+
+export type PrayerMethod =
+  | "kemenag"
+  | "mwl"
+  | "isna"
+  | "umm_al_qura"
+  | "egyptian"
+  | "karachi"
+  | "singapore";
+
+export type AsrMadhab = "shafi" | "hanafi";
+
+export interface PrayerOffsets {
+  fajr: number;
+  dhuhr: number;
+  asr: number;
+  maghrib: number;
+  isha: number;
+}
+
+export interface PrayerConfig {
+  enabled: boolean;
+  locationName: string;
+  latitude: number;
+  longitude: number;
+  timezoneOffsetMin: number | null;
+  method: PrayerMethod;
+  madhab: AsrMadhab;
+  offsets: PrayerOffsets;
+  imsakBeforeFajrMin: number;
+  reminderBeforeMin: number;
+  azanSoundEnabled: boolean;
+  sahurReminderEnabled: boolean;
+  iftarReminderEnabled: boolean;
+  mondayThursdayFasting: boolean;
+  hijriDayAdjustment: number;
+}
+
+export type DailyReminderKind =
+  | "water"
+  | "meal"
+  | "break"
+  | "stretch"
+  | "sleep"
+  | "work_start"
+  | "work_end"
+  | "custom";
+
+export type ReminderScheduleType = "interval" | "fixed_time";
+
+export interface DailyReminder {
+  id: string;
+  kind: DailyReminderKind;
+  title: string;
+  enabled: boolean;
+  scheduleType: ReminderScheduleType;
+  intervalMin: number | null;
+  timeHhmm: string | null;
+  daysMask: number;
+  soundEnabled: boolean;
+  snoozedUntil: number | null;
+  lastTriggeredAt: number | null;
+}
+
+export interface DeveloperConfig {
+  enabled: boolean;
+  dockerEnabled: boolean;
+  devPorts: number[];
+  longRunningHoursThreshold: number;
+  highRamMbThreshold: number;
+}
+
+export interface DeveloperWorkspace {
+  id: string;
+  name: string;
+  path: string;
+  devPorts: number[];
+}
+
+export interface CompanionConfig {
+  activityMode: ActivityMode;
+  pomodoro: PomodoroConfig;
+  modules: ModuleVisibility;
+  notifications: NotificationIntelligenceConfig;
+  weather: WeatherConfig;
+  prayer: PrayerConfig;
+  developer: DeveloperConfig;
+}
+
+export interface PomodoroStateDto {
+  phase: PomodoroPhase;
+  workMin: number;
+  breakMin: number;
+  autoBreakReminder: boolean;
+  startedAt: number | null;
+  targetSeconds: number;
+  elapsedSeconds: number;
+  remainingSeconds: number;
+  completedCycles: number;
+}
+
+export interface HourlyForecast {
+  time: string;
+  tempC: number;
+  precipProbPct: number;
+  weatherCode: number;
+}
+
+export interface DailyForecast {
+  date: string;
+  tempMaxC: number;
+  tempMinC: number;
+  precipProbMaxPct: number;
+  weatherCode: number;
+}
+
+export interface WeatherSnapshot {
+  locationName: string;
+  latitude: number;
+  longitude: number;
+  currentTempC: number;
+  feelsLikeC: number;
+  humidityPct: number;
+  windKmh: number;
+  weatherCode: number;
+  conditionKey: string;
+  isDay: boolean;
+  isRainingNow: boolean;
+  rainApproaching: boolean;
+  nextRainProbPct: number;
+  extremeAlert: string | null;
+  hourly: HourlyForecast[];
+  daily: DailyForecast[];
+  fetchedAt: number;
+  fromCache: boolean;
+  source: string;
+}
+
+export interface LocationCandidate {
+  name: string;
+  country: string;
+  admin1: string | null;
+  latitude: number;
+  longitude: number;
+}
+
+export interface PrayerTimeEntry {
+  id: string;
+  hhmm: string;
+  minutesFromMidnight: number;
+}
+
+export interface HijriDate {
+  day: number;
+  month: number;
+  monthName: string;
+  year: number;
+  isRamadan: boolean;
+  formatted: string;
+}
+
+export interface NextPrayerCountdown {
+  id: string;
+  hhmm: string;
+  remainingSeconds: number;
+  isTomorrow: boolean;
+}
+
+export interface UpcomingPrayerAlert {
+  kind: string;
+  prayerId: string;
+  minutesLeft: number;
+  hhmm: string;
+}
+
+export interface PrayerDaySchedule {
+  enabled: boolean;
+  dateGregorian: string;
+  locationName: string;
+  timezoneOffsetMin: number;
+  hijri: HijriDate;
+  imsak: PrayerTimeEntry;
+  prayers: PrayerTimeEntry[];
+  nextPrayer: NextPrayerCountdown;
+  isMondayOrThursday: boolean;
+  sunnahFastingNote: boolean;
+  upcomingAlert: UpcomingPrayerAlert | null;
+}
+
+export interface DockerContainerInfo {
+  id: string;
+  shortId: string;
+  name: string;
+  image: string;
+  state: string;
+  statusText: string;
+  uptimeHours: number;
+  cpuPct: number | null;
+  ramMb: number | null;
+  warningLongRunning: boolean;
+  warningHighRam: boolean;
+}
+
+export interface DockerDiskUsage {
+  imagesMb: number;
+  containersMb: number;
+  volumesMb: number;
+  totalMb: number;
+}
+
+export interface DockerSnapshot {
+  available: boolean;
+  error: string | null;
+  runningCount: number;
+  containers: DockerContainerInfo[];
+  diskUsage: DockerDiskUsage | null;
+}
+
+export interface GitWorkspaceStatus {
+  id: string;
+  name: string;
+  path: string;
+  exists: boolean;
+  isGitRepo: boolean;
+  branch: string | null;
+  detachedHead: boolean;
+  mergeOrRebase: boolean;
+  lastActivityUnix: number | null;
+}
+
+export interface DevServerStatus {
+  port: number;
+  label: string;
+  listening: boolean;
+}
+
+export interface DeveloperSnapshot {
+  enabled: boolean;
+  docker: DockerSnapshot;
+  workspaces: GitWorkspaceStatus[];
+  devServers: DevServerStatus[];
+  recommendations: string[];
+  sampledAt: number;
+}
+
+export interface BlaySenseSuggestion {
+  ruleId: string;
+  dedupKey: string;
+  kind: NotificationKind;
+  priority: NotificationPriority;
+  mood: CompanionMascotMood;
+  titleId: string;
+  bodyId: string;
+  titleEn: string;
+  bodyEn: string;
+  targetTab: string;
+  allowSound: boolean;
+}
+
+export interface BlaySenseEvaluation {
+  mood: CompanionMascotMood;
+  suggestions: BlaySenseSuggestion[];
+}
+
+export interface RichNotificationDto {
+  id: number;
+  ts: number;
+  kind: NotificationKind;
+  severity: NotificationSeverity;
+  priority: NotificationPriority;
+  ruleId: string | null;
+  title: string | null;
+  body: string | null;
+  action: NotificationAction;
+  snoozeUntil: number | null;
+}
+
+export interface CompanionAlertEvent {
+  ruleId: string;
+  kind: NotificationKind;
+  priority: NotificationPriority;
+  mood: CompanionMascotMood;
+  title: string;
+  body: string;
+  targetTab: string;
+  withSound: boolean;
+  playAzan: boolean;
+  createdAt: number;
+}
+
+export interface CompanionStateDto {
+  config: CompanionConfig;
+  pomodoro: PomodoroStateDto;
+  weather: WeatherSnapshot | null;
+  weatherError: string | null;
+  prayer: PrayerDaySchedule;
+  reminders: DailyReminder[];
+  developer: DeveloperSnapshot;
+  blaySense: BlaySenseEvaluation;
+  notifications: RichNotificationDto[];
 }

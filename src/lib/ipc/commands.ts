@@ -1,13 +1,22 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  ActivityMode,
   BackupInfoDto,
   BootstrapPayload,
   BreakStartedDto,
+  CompanionConfig,
+  CompanionStateDto,
+  DailyReminder,
+  DeveloperWorkspace,
   HealthEvaluationDto,
   HistoryDeletionDto,
+  LocationCandidate,
+  PetGeometryDto,
+  PetMoveResultDto,
   RelaxFinishInput,
   RelaxStartInput,
   RestoreBackupDto,
+  RichNotificationDto,
   SettingKey,
   SettingUpdateInput,
   SettingsDto,
@@ -113,6 +122,50 @@ export function widgetSetGeometry(
   return call<WidgetGeometryDto>("widget_set_geometry", { input: geometry });
 }
 
+export function widgetSetExpanded(expanded: boolean): Promise<boolean> {
+  return call<boolean>("widget_set_expanded", { input: { expanded } });
+}
+
+// ---------------------------------------------------------------------------
+// Desktop pet commands
+// ---------------------------------------------------------------------------
+
+export function petGetState(): Promise<PetGeometryDto> {
+  return call<PetGeometryDto>("pet_get_state");
+}
+
+export function petMove(
+  x: number,
+  y: number,
+  allowPartial = false,
+): Promise<PetMoveResultDto> {
+  return call<PetMoveResultDto>("pet_move", {
+    input: { x: Math.round(x), y: Math.round(y), allowPartial },
+  });
+}
+
+export function petResetPosition(): Promise<PetGeometryDto> {
+  return call<PetGeometryDto>("pet_reset_position");
+}
+
+export function petSetPointerCapture(active: boolean): Promise<void> {
+  return call<void>("pet_set_pointer_capture", { input: { active } });
+}
+
+export function petSetResting(
+  resting: boolean,
+  restMs?: number | null,
+): Promise<void> {
+  return call<void>("pet_set_resting", {
+    input: {
+      resting,
+      ...(typeof restMs === "number" && Number.isFinite(restMs) && restMs > 0
+        ? { restMs: Math.round(restMs) }
+        : {}),
+    },
+  });
+}
+
 export function testNotification(title: string, body: string): Promise<void> {
   const input: TestNotificationInput = { title, body };
   return call<void>("test_notification", { input });
@@ -193,5 +246,116 @@ export function listBackups(): Promise<BackupInfoDto[]> {
 export function restoreBackup(fileName: string): Promise<RestoreBackupDto> {
   return call<RestoreBackupDto>("restore_backup", {
     input: { fileName },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Companion v2 commands
+// ---------------------------------------------------------------------------
+
+export function fetchCompanionState(): Promise<CompanionStateDto> {
+  return call<CompanionStateDto>("get_companion_state");
+}
+
+export function updateCompanionConfig(
+  config: CompanionConfig,
+): Promise<CompanionStateDto> {
+  return call<CompanionStateDto>("update_companion_config", { config });
+}
+
+export function setActivityMode(mode: ActivityMode): Promise<CompanionStateDto> {
+  return call<CompanionStateDto>("set_activity_mode", { input: { mode } });
+}
+
+export function pomodoroStart(
+  workMin?: number,
+  breakMin?: number,
+): Promise<CompanionStateDto> {
+  return call<CompanionStateDto>("pomodoro_start", {
+    input: { workMin: workMin ?? null, breakMin: breakMin ?? null },
+  });
+}
+
+export function pomodoroStop(): Promise<CompanionStateDto> {
+  return call<CompanionStateDto>("pomodoro_stop");
+}
+
+export function refreshWeather(): Promise<CompanionStateDto> {
+  return call<CompanionStateDto>("refresh_weather");
+}
+
+export function searchWeatherLocations(
+  query: string,
+): Promise<LocationCandidate[]> {
+  return call<LocationCandidate[]>("search_weather_locations", {
+    input: { query },
+  });
+}
+
+export function detectWeatherLocation(
+  consent: boolean,
+): Promise<CompanionStateDto> {
+  return call<CompanionStateDto>("detect_weather_location", {
+    input: { consent },
+  });
+}
+
+export function upsertDailyReminder(
+  reminder: DailyReminder,
+): Promise<CompanionStateDto> {
+  return call<CompanionStateDto>("upsert_daily_reminder", { reminder });
+}
+
+export function deleteDailyReminder(id: string): Promise<CompanionStateDto> {
+  return call<CompanionStateDto>("delete_daily_reminder", { input: { id } });
+}
+
+export function snoozeDailyReminder(
+  id: string,
+  minutes: number,
+): Promise<CompanionStateDto> {
+  return call<CompanionStateDto>("snooze_daily_reminder", {
+    input: { id, minutes },
+  });
+}
+
+export function dismissBlaySense(ruleId: string): Promise<CompanionStateDto> {
+  return call<CompanionStateDto>("dismiss_blay_sense", {
+    input: { ruleId },
+  });
+}
+
+export function listNotificationHistory(
+  limit?: number,
+): Promise<RichNotificationDto[]> {
+  return call<RichNotificationDto[]>("list_notification_history", {
+    limit: limit ?? 30,
+  });
+}
+
+export function refreshDeveloperSnapshot(): Promise<CompanionStateDto> {
+  return call<CompanionStateDto>("refresh_developer_snapshot");
+}
+
+export function stopDockerContainer(
+  containerId: string,
+  confirmed: boolean,
+): Promise<CompanionStateDto> {
+  return call<CompanionStateDto>("stop_docker_container", {
+    input: { containerId, confirmed },
+  });
+}
+
+export function upsertDeveloperWorkspace(
+  workspace: DeveloperWorkspace,
+): Promise<CompanionStateDto> {
+  return call<CompanionStateDto>("upsert_developer_workspace", { workspace });
+}
+
+export function deleteDeveloperWorkspace(
+  id: string,
+): Promise<CompanionStateDto> {
+  return call<CompanionStateDto>("delete_developer_workspace", {
+    input: { id },
   });
 }

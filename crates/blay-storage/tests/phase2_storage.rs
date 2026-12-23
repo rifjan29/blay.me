@@ -166,6 +166,17 @@ fn window_state_round_trips_for_main_and_widget_independently() {
     save_window_state(conn, "widget", &moved, 200).unwrap();
     assert_eq!(get_window_state(conn, "widget").unwrap(), Some(moved));
 
+    let pet = SavedWindowState {
+        x: 900,
+        y: 600,
+        width: 128,
+        height: 128,
+        monitor_name: Some("eDP-1".to_owned()),
+        scale_factor: 1.0,
+    };
+    save_window_state(conn, "pet", &pet, 250).unwrap();
+    assert_eq!(get_window_state(conn, "pet").unwrap(), Some(pet));
+
     let updated_at: i64 = conn
         .query_row(
             "SELECT updated_at FROM window_state WHERE window_label = 'widget'",

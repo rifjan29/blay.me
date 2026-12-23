@@ -43,6 +43,21 @@ export const DEFAULT_SETTINGS: SettingsDto = {
     relaxVolume: 0.6,
     dailyTargetMin: 480,
   },
+  desktopPet: {
+    enabled: true,
+    freeRoaming: true,
+    screenEdgeSurprises: true,
+    cursorInteraction: true,
+    randomBehaviors: true,
+    smartReactions: true,
+    alwaysOnTop: true,
+    roamingSpeed: 1,
+    surpriseFrequency: 0.25,
+    interactionIntensity: 0.5,
+    quietHoursEnabled: false,
+    quietHoursStartMin: 1320,
+    quietHoursEndMin: 420,
+  },
 };
 
 const HOURLY_ACTIVITY: HourlyActivityDto[] = Array.from(
@@ -114,6 +129,7 @@ export const DEFAULT_WELLBEING: WellbeingStateDto = {
       snoozeUntil: null,
     },
   ],
+  dndActive: null,
 };
 
 export const DEFAULT_GEOMETRY: WidgetGeometryDto = {

@@ -43,10 +43,12 @@ Kebanyakan aplikasi system monitor tampil kaku kayak spreadsheet, makan RAM sete
 
 ## Fitur Utama
 
-### 1. Maskot 3D Interaktif + Suara Cowok Santai (100% Offline)
-- **Volumetric 3D tanpa WebGL/VRAM**: Kepala & mata maskot melirik mengikuti kursor (*eye-tracking* + *3D tilt*), 6 mood otomatis sesuai kondisi laptop (`Santuy`, `Fokus Kacamata`, `Lembur`, `Butuh Rehat`, `Kompor/Kritis`, `Tidur Zzz`).
+### 1. Living Mascot 3D (12 Ekspresi Real-Time) + Suara Cowok Santai (100% Offline)
+- **Volumetric 3D tanpa WebGL/VRAM**: Kepala & mata maskot melirik mengikuti kursor (*rAF zero-re-render eye-tracking* + *3D tilt*), otomatis pause animasi saat jendela tidak aktif agar CPU tetap rendah.
+- **12 Ekspresi Kondisi Nyata**: `Happy`, `Sleepy`, `Focus`, `Relaxed`, `Concerned`, `Excited`, `Celebrating`, `Rainy` *(membawa payung saat hujan!)*, `Low Battery`, `High CPU`, `High RAM`, dan `Break Time`.
 - **28 klip suara manusia cowok santai** (14 Bahasa Indonesia + 14 English) tertanam langsung di dalam binary — **0 internet saat dipakai**, anti-tumpuk, dan langsung berhenti saat tombol **Mute 1-klik** ditekan (aman buat meeting kantor).
 - **Aksi teman kerja harian**:
+  - **Klik Maskot**: membuka/menutup **Panel Companion** di samping widget tanpa memenuhi layar.
   - **Kopi**: traktir kopi (muncul cangkir kopi ngebul + reaksi segar).
   - **Elus**: reaksi hangat + hati melayang.
   - **Mood Check-In** (`Gaspol` / `Mumet` / `Ngantuk`): menyapa sesuai jam & hari (Senin pagi, jam makan siang, lembur malam, weekend).
@@ -62,10 +64,23 @@ Kebanyakan aplikasi system monitor tampil kaku kayak spreadsheet, makan RAM sete
   - **Windows**: tampil di System Tray kanan bawah dengan ikon maskot ber-dot status (hijau/kuning/merah) + hover tooltip satir + **klik kiri 1x** toggle widget.
 - **Polling super hemat**: saat widget disembunyikan ke top bar, proses/GPU/network berhenti total — hanya CPU (5 dtk) & suhu (10 dtk) agar konsumsi CPU tetap ~0%.
 
-### 3. Digital Wellbeing, Mode Santai & Dashboard Lengkap
-- **Dashboard 3 tab** (*Ringkasan*, *Keseimbangan*, *Pengaturan*): skor kesehatan perangkat (bobot terkalibrasi + penjelasan transparan), Top Processes, timeline aktivitas per jam & 7 hari, backup/restore SQLite 1-klik, dan hapus riwayat dengan konfirmasi.
-- **Mode Santai (*Relax Mode*)**: layar penuh dengan **5 pemandangan SVG prosedural** (*Hutan, Gunung, Laut, Hujan, Danau*) + **4 suara latar Web Audio prosedural** (*Lo-fi, Hujan Hutan, Ombak, Angin Danau*) yang juga bisa diputar mini langsung dari panel opsi widget.
-- **9 Tema Bawaan**: `Dark / Light / Neon` × `Glass / Flat / Clay` + mode otomatis ikut tema OS.
+### 3. Expandable Side-by-Side Companion Panel & Mode Aktivitas
+Widget utama tetap ringkas (`380 × 412 px`). Klik maskot atau tombol panel kanan untuk memperluas laci Companion (`+360 px`) dengan 7 tab modular (bisa di-show/hide per modul):
+- **Mode Santai vs Mode Fokus (Pomodoro)**:
+  - **Mode Santai**: penggunaan desktop normal tanpa memblokir aplikasi atau mengunci layar, notifikasi kalem.
+  - **Mode Fokus**: timer Pomodoro (`25/5`, `50/10`, custom), tracking durasi fokus, menahan notifikasi ringan, perayaan saat selesai, dan bisa keluar kapan saja.
+  - **Ruang Rehat (*Break Sanctuary*)** opsional: layar penuh tenang dengan 5 foto alam + 4 audio Lo-Fi/alam prosedural Web Audio.
+- **Smart Weather Companion**: cuaca berdasarkan lokasi manual (atau deteksi otomatis dengan izin eksplisit), prakiraan per jam & harian, peluang hujan, peringatan cuaca ekstrem (Open-Meteo lewat backend Rust + cache SQLite lokal).
+- **Prayer & Ramadan Companion (100% Opsional & Offline)**: jadwal Subuh–Isya, Imsak, countdown, kalender Hijriah, metode Kemenag/MWL/ISNA/Umm al-Qura/Egyptian/Karachi/Singapore, offset manual, pengingat Sahur/Berbuka & puasa Senin–Kamis, nada azan opsional (nonaktif secara default).
+- **Daily Life Reminders**: pengingat minum air, makan, istirahat, peregangan, tidur, jam kerja, dan pengingat custom berulang (interval / jam tertentu + snooze).
+- **Blay Sense & Notification Intelligence**: rule engine lokal (tanpa AI API) dengan prioritas `Critical / Important / Normal / Low`, Do Not Disturb, Quiet Hours, cooldown, deduplikasi, frekuensi maskot, dan riwayat notifikasi.
+- **Developer Companion (Opsional)**: pantau Docker container, penggunaan RAM/CPU/disk Docker (read-only socket/pipe, stop container butuh konfirmasi eksplisit, tidak pernah hapus file/volume), branch Git workspace lokal, dan status port dev server.
+- **12 Tema Bawaan**: 3 tema signature baru (**Mono**, **Soft**, **Terminal**) + 9 tema existing (`Dark / Light / Neon` × `Glass / Flat / Clay`) — seluruhnya lolos kontras WCAG AA `≥ 4.5:1`.
+
+### 4. Independent Desktop Pet Companion (Mode Singgah: Jalan Masuk → Beraksi → Menghilang)
+- **Mampir tanpa mengganggu kerjaan**: maskot berjalan masuk dari tepi area, menyapa atau bereaksi sebentar, lalu berjalan keluar dan menyembunyikan jendelanya total (`0% CPU` saat istirahat di antara kunjungan). Di Wayland menggunakan lintasan horizontal transparan *100% click-through* (`340 × 132 px`), sedangkan di Windows, macOS, dan Linux X11 berada di pojok layar (`128 × 128 px`) dengan *click-through* otomatis di luar tubuh maskot.
+- **Interaksi natural**: lirik & reaksi ke kursor (Windows, macOS, Linux X11), klik/elus (tahan 0.45 dtk), klik kanan untuk menyuruh jalan pulang lebih cepat, seret posisi, klik ganda untuk buka Dashboard, otomatis sembunyi saat layar penuh / Mode Fokus / Quiet Hours, serta otomatis muncul kembali membawa reaksi cerdas saat hujan, waktu salat, CPU/RAM/baterai kritis, atau sesi fokus selesai.
+- **Kontrol lengkap di Pengaturan**: aktif/nonaktif pet, free roaming, screen-edge surprises, cursor interaction, kecepatan jalan, quiet hours, dan tombol *Reset posisi maskot*.
 
 ---
 

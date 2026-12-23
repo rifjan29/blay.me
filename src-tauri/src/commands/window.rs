@@ -13,7 +13,9 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 use crate::app_state::AppState;
 use crate::commands::validation::ensure_window;
 use crate::ipc::dto::{
-    WidgetGeometryDto, WidgetGeometryInput, WindowActionInput, WindowCommandInput,
+    PetGeometryDto, PetMoveInput, PetMoveResultDto, PetPointerCaptureInput, PetRestingInput,
+    WidgetExpandedInput, WidgetGeometryDto, WidgetGeometryInput, WindowActionInput,
+    WindowCommandInput,
 };
 use crate::ipc::error::AppError;
 use crate::lifecycle::Lifecycle;
@@ -57,6 +59,7 @@ pub fn action_allowed(caller: WindowKind, action: WindowActionInput) -> bool {
                 | WindowActionInput::CloseDashboard
                 | WindowActionInput::CloseRelax
         ),
+        WindowKind::Pet => matches!(action, WindowActionInput::OpenDashboard),
     }
 }
 
@@ -169,6 +172,75 @@ pub fn widget_set_geometry(
     Ok(app.state::<WindowManager>().widget_metrics())
 }
 
+/// Expands or collapses the side-by-side Companion drawer on the widget window.
+#[tauri::command]
+pub fn widget_set_expanded(
+    app: AppHandle,
+    window: WebviewWindow,
+    input: WidgetExpandedInput,
+) -> Result<bool, AppError> {
+    ensure_window(&window, &[WindowKind::Widget])?;
+    app.state::<WindowManager>()
+        .set_widget_expanded(input.expanded)
+}
+
+/// Current desktop-pet geometry, monitor layout, and platform capabilities.
+#[tauri::command]
+pub fn pet_get_state(app: AppHandle, window: WebviewWindow) -> Result<PetGeometryDto, AppError> {
+    ensure_window(&window, &[WindowKind::Pet])?;
+    Ok(app.state::<WindowManager>().pet_geometry())
+}
+
+/// Moves the pet window to a clamped on-screen position. `allowPartial` is
+/// used only for intentional screen-edge peeks.
+#[tauri::command]
+pub fn pet_move(
+    app: AppHandle,
+    window: WebviewWindow,
+    input: PetMoveInput,
+) -> Result<PetMoveResultDto, AppError> {
+    ensure_window(&window, &[WindowKind::Pet])?;
+    app.state::<WindowManager>()
+        .move_pet(input.x, input.y, input.allow_partial)
+}
+
+/// Resets the pet to the default bottom-right position of the primary monitor.
+/// Allowed from the dashboard settings and from the pet itself.
+#[tauri::command]
+pub fn pet_reset_position(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> Result<PetGeometryDto, AppError> {
+    ensure_window(&window, &[WindowKind::Main, WindowKind::Pet])?;
+    app.state::<WindowManager>().reset_pet_position()
+}
+
+/// Enables/disables temporary pointer capture while the user drags or pets
+/// the mascot.
+#[tauri::command]
+pub fn pet_set_pointer_capture(
+    app: AppHandle,
+    window: WebviewWindow,
+    input: PetPointerCaptureInput,
+) -> Result<(), AppError> {
+    ensure_window(&window, &[WindowKind::Pet])?;
+    app.state::<WindowManager>()
+        .set_pet_pointer_capture(input.active)
+}
+
+/// Hides the desktop pet window between cameo visits after its walk-out
+/// animation completes, or reveals it immediately when `resting` is false.
+#[tauri::command]
+pub fn pet_set_resting(
+    app: AppHandle,
+    window: WebviewWindow,
+    input: PetRestingInput,
+) -> Result<(), AppError> {
+    ensure_window(&window, &[WindowKind::Pet])?;
+    app.state::<WindowManager>()
+        .set_pet_resting(input.resting, input.rest_ms)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,6 +309,27 @@ mod tests {
         assert!(!action_allowed(
             WindowKind::Relax,
             WindowActionInput::StartDragging
+        ));
+    }
+
+    #[test]
+    fn pet_can_open_the_dashboard_but_not_close_or_quit() {
+        assert!(action_allowed(
+            WindowKind::Pet,
+            WindowActionInput::OpenDashboard
+        ));
+        assert!(!action_allowed(
+            WindowKind::Pet,
+            WindowActionInput::CloseDashboard
+        ));
+        assert!(!action_allowed(WindowKind::Pet, WindowActionInput::Quit));
+        assert!(!action_allowed(
+            WindowKind::Pet,
+            WindowActionInput::StartDragging
+        ));
+        assert!(!action_allowed(
+            WindowKind::Pet,
+            WindowActionInput::HideWidget
         ));
     }
 }

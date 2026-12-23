@@ -27,6 +27,60 @@ pub const WIDGET_HEIGHT_LOGICAL: f64 = 412.0;
 pub const PROCESS_LIMIT_DEFAULT: u32 = 5;
 pub const PROCESS_LIMIT_MAX: u32 = 20;
 
+/// Desktop pet tuning bounds. Speed is a multiplier of the base walking speed.
+pub const PET_ROAMING_SPEED_MIN: f64 = 0.5;
+pub const PET_ROAMING_SPEED_MAX: f64 = 2.0;
+pub const PET_ROAMING_SPEED_DEFAULT: f64 = 1.0;
+pub const PET_SURPRISE_FREQUENCY_MIN: f64 = 0.0;
+pub const PET_SURPRISE_FREQUENCY_MAX: f64 = 1.0;
+pub const PET_SURPRISE_FREQUENCY_DEFAULT: f64 = 0.25;
+pub const PET_INTERACTION_INTENSITY_MIN: f64 = 0.0;
+pub const PET_INTERACTION_INTENSITY_MAX: f64 = 1.0;
+pub const PET_INTERACTION_INTENSITY_DEFAULT: f64 = 0.5;
+/// Quiet-hours bounds are minutes from local midnight (0..=1439).
+pub const PET_QUIET_HOURS_MAX_MIN: u16 = 23 * 60 + 59;
+pub const PET_QUIET_HOURS_START_DEFAULT_MIN: u16 = 22 * 60;
+pub const PET_QUIET_HOURS_END_DEFAULT_MIN: u16 = 7 * 60;
+
+/// Independent desktop companion configuration. Defaults are intentionally
+/// subtle: the pet is visible, roams occasionally, and surprises rarely.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DesktopPetConfig {
+    pub enabled: bool,
+    pub free_roaming: bool,
+    pub screen_edge_surprises: bool,
+    pub cursor_interaction: bool,
+    pub random_behaviors: bool,
+    pub smart_reactions: bool,
+    pub always_on_top: bool,
+    pub roaming_speed: f64,
+    pub surprise_frequency: f64,
+    pub interaction_intensity: f64,
+    pub quiet_hours_enabled: bool,
+    pub quiet_hours_start_min: u16,
+    pub quiet_hours_end_min: u16,
+}
+
+impl Default for DesktopPetConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            free_roaming: true,
+            screen_edge_surprises: true,
+            cursor_interaction: true,
+            random_behaviors: true,
+            smart_reactions: true,
+            always_on_top: true,
+            roaming_speed: PET_ROAMING_SPEED_DEFAULT,
+            surprise_frequency: PET_SURPRISE_FREQUENCY_DEFAULT,
+            interaction_intensity: PET_INTERACTION_INTENSITY_DEFAULT,
+            quiet_hours_enabled: false,
+            quiet_hours_start_min: PET_QUIET_HOURS_START_DEFAULT_MIN,
+            quiet_hours_end_min: PET_QUIET_HOURS_END_DEFAULT_MIN,
+        }
+    }
+}
+
 /// Retention limits (days). Every category is clamped by validation.
 pub const RETENTION_MIN_DAYS: u16 = 1;
 pub const RETENTION_MAX_DAYS: u16 = 3650;
@@ -190,6 +244,7 @@ pub struct AppSettings {
     pub polling: PollingConfig,
     pub retention: RetentionConfig,
     pub wellbeing: WellbeingConfig,
+    pub desktop_pet: DesktopPetConfig,
 }
 
 impl Default for AppSettings {
@@ -204,6 +259,7 @@ impl Default for AppSettings {
             polling: PollingConfig::default(),
             retention: RetentionConfig::default(),
             wellbeing: WellbeingConfig::default(),
+            desktop_pet: DesktopPetConfig::default(),
         }
     }
 }
@@ -242,6 +298,33 @@ impl AppSettings {
             SettingUpdate::RelaxVolume(value) => self.wellbeing.relax_volume = *value,
             SettingUpdate::DailyTargetMins(value) => {
                 self.wellbeing.daily_target_secs = u64::from(*value) * 60
+            }
+            SettingUpdate::DesktopPetEnabled(value) => self.desktop_pet.enabled = *value,
+            SettingUpdate::PetFreeRoaming(value) => self.desktop_pet.free_roaming = *value,
+            SettingUpdate::PetScreenEdgeSurprises(value) => {
+                self.desktop_pet.screen_edge_surprises = *value
+            }
+            SettingUpdate::PetCursorInteraction(value) => {
+                self.desktop_pet.cursor_interaction = *value
+            }
+            SettingUpdate::PetRandomBehaviors(value) => self.desktop_pet.random_behaviors = *value,
+            SettingUpdate::PetSmartReactions(value) => self.desktop_pet.smart_reactions = *value,
+            SettingUpdate::PetAlwaysOnTop(value) => self.desktop_pet.always_on_top = *value,
+            SettingUpdate::PetRoamingSpeed(value) => self.desktop_pet.roaming_speed = *value,
+            SettingUpdate::PetSurpriseFrequency(value) => {
+                self.desktop_pet.surprise_frequency = *value
+            }
+            SettingUpdate::PetInteractionIntensity(value) => {
+                self.desktop_pet.interaction_intensity = *value
+            }
+            SettingUpdate::PetQuietHoursEnabled(value) => {
+                self.desktop_pet.quiet_hours_enabled = *value
+            }
+            SettingUpdate::PetQuietHoursStartMin(value) => {
+                self.desktop_pet.quiet_hours_start_min = *value
+            }
+            SettingUpdate::PetQuietHoursEndMin(value) => {
+                self.desktop_pet.quiet_hours_end_min = *value
             }
         }
     }
@@ -285,10 +368,23 @@ pub enum SettingKey {
     WellbeingBreakNotifications,
     RelaxVolume,
     WellbeingDailyTargetMin,
+    DesktopPetEnabled,
+    PetFreeRoaming,
+    PetScreenEdgeSurprises,
+    PetCursorInteraction,
+    PetRandomBehaviors,
+    PetSmartReactions,
+    PetAlwaysOnTop,
+    PetRoamingSpeed,
+    PetSurpriseFrequency,
+    PetInteractionIntensity,
+    PetQuietHoursEnabled,
+    PetQuietHoursStartMin,
+    PetQuietHoursEndMin,
 }
 
 impl SettingKey {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 40] = [
         Self::Language,
         Self::DisplayMode,
         Self::WidgetAlwaysOnTop,
@@ -316,6 +412,19 @@ impl SettingKey {
         Self::WellbeingBreakNotifications,
         Self::RelaxVolume,
         Self::WellbeingDailyTargetMin,
+        Self::DesktopPetEnabled,
+        Self::PetFreeRoaming,
+        Self::PetScreenEdgeSurprises,
+        Self::PetCursorInteraction,
+        Self::PetRandomBehaviors,
+        Self::PetSmartReactions,
+        Self::PetAlwaysOnTop,
+        Self::PetRoamingSpeed,
+        Self::PetSurpriseFrequency,
+        Self::PetInteractionIntensity,
+        Self::PetQuietHoursEnabled,
+        Self::PetQuietHoursStartMin,
+        Self::PetQuietHoursEndMin,
     ];
 
     /// Parses the camelCase name sent by the frontend.
@@ -348,6 +457,19 @@ impl SettingKey {
             "wellbeingBreakNotifications" => Some(Self::WellbeingBreakNotifications),
             "relaxVolume" => Some(Self::RelaxVolume),
             "wellbeingDailyTargetMin" => Some(Self::WellbeingDailyTargetMin),
+            "desktopPetEnabled" => Some(Self::DesktopPetEnabled),
+            "petFreeRoaming" => Some(Self::PetFreeRoaming),
+            "petScreenEdgeSurprises" => Some(Self::PetScreenEdgeSurprises),
+            "petCursorInteraction" => Some(Self::PetCursorInteraction),
+            "petRandomBehaviors" => Some(Self::PetRandomBehaviors),
+            "petSmartReactions" => Some(Self::PetSmartReactions),
+            "petAlwaysOnTop" => Some(Self::PetAlwaysOnTop),
+            "petRoamingSpeed" => Some(Self::PetRoamingSpeed),
+            "petSurpriseFrequency" => Some(Self::PetSurpriseFrequency),
+            "petInteractionIntensity" => Some(Self::PetInteractionIntensity),
+            "petQuietHoursEnabled" => Some(Self::PetQuietHoursEnabled),
+            "petQuietHoursStartMin" => Some(Self::PetQuietHoursStartMin),
+            "petQuietHoursEndMin" => Some(Self::PetQuietHoursEndMin),
             _ => None,
         }
     }
@@ -382,6 +504,19 @@ impl SettingKey {
             Self::WellbeingBreakNotifications => "wellbeing_break_notifications",
             Self::RelaxVolume => "relax_volume",
             Self::WellbeingDailyTargetMin => "wellbeing_daily_target_min",
+            Self::DesktopPetEnabled => "desktop_pet_enabled",
+            Self::PetFreeRoaming => "pet_free_roaming",
+            Self::PetScreenEdgeSurprises => "pet_screen_edge_surprises",
+            Self::PetCursorInteraction => "pet_cursor_interaction",
+            Self::PetRandomBehaviors => "pet_random_behaviors",
+            Self::PetSmartReactions => "pet_smart_reactions",
+            Self::PetAlwaysOnTop => "pet_always_on_top",
+            Self::PetRoamingSpeed => "pet_roaming_speed",
+            Self::PetSurpriseFrequency => "pet_surprise_frequency",
+            Self::PetInteractionIntensity => "pet_interaction_intensity",
+            Self::PetQuietHoursEnabled => "pet_quiet_hours_enabled",
+            Self::PetQuietHoursStartMin => "pet_quiet_hours_start_min",
+            Self::PetQuietHoursEndMin => "pet_quiet_hours_end_min",
         }
     }
 
@@ -426,6 +561,19 @@ pub enum SettingUpdate {
     BreakNotificationsEnabled(bool),
     RelaxVolume(f64),
     DailyTargetMins(u16),
+    DesktopPetEnabled(bool),
+    PetFreeRoaming(bool),
+    PetScreenEdgeSurprises(bool),
+    PetCursorInteraction(bool),
+    PetRandomBehaviors(bool),
+    PetSmartReactions(bool),
+    PetAlwaysOnTop(bool),
+    PetRoamingSpeed(f64),
+    PetSurpriseFrequency(f64),
+    PetInteractionIntensity(f64),
+    PetQuietHoursEnabled(bool),
+    PetQuietHoursStartMin(u16),
+    PetQuietHoursEndMin(u16),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -471,6 +619,19 @@ impl SettingUpdate {
             }
             Self::RelaxVolume(_) => SettingKey::RelaxVolume.storage_key(),
             Self::DailyTargetMins(_) => SettingKey::WellbeingDailyTargetMin.storage_key(),
+            Self::DesktopPetEnabled(_) => SettingKey::DesktopPetEnabled.storage_key(),
+            Self::PetFreeRoaming(_) => SettingKey::PetFreeRoaming.storage_key(),
+            Self::PetScreenEdgeSurprises(_) => SettingKey::PetScreenEdgeSurprises.storage_key(),
+            Self::PetCursorInteraction(_) => SettingKey::PetCursorInteraction.storage_key(),
+            Self::PetRandomBehaviors(_) => SettingKey::PetRandomBehaviors.storage_key(),
+            Self::PetSmartReactions(_) => SettingKey::PetSmartReactions.storage_key(),
+            Self::PetAlwaysOnTop(_) => SettingKey::PetAlwaysOnTop.storage_key(),
+            Self::PetRoamingSpeed(_) => SettingKey::PetRoamingSpeed.storage_key(),
+            Self::PetSurpriseFrequency(_) => SettingKey::PetSurpriseFrequency.storage_key(),
+            Self::PetInteractionIntensity(_) => SettingKey::PetInteractionIntensity.storage_key(),
+            Self::PetQuietHoursEnabled(_) => SettingKey::PetQuietHoursEnabled.storage_key(),
+            Self::PetQuietHoursStartMin(_) => SettingKey::PetQuietHoursStartMin.storage_key(),
+            Self::PetQuietHoursEndMin(_) => SettingKey::PetQuietHoursEndMin.storage_key(),
         }
     }
 
@@ -483,15 +644,29 @@ impl SettingUpdate {
             | Self::LaunchAtStartup(value)
             | Self::NotificationsEnabled(value)
             | Self::TrackingEnabled(value)
-            | Self::BreakNotificationsEnabled(value) => Value::Bool(*value),
-            Self::WidgetOpacity(value) | Self::RelaxVolume(value) => serde_json::json!(value),
+            | Self::BreakNotificationsEnabled(value)
+            | Self::DesktopPetEnabled(value)
+            | Self::PetFreeRoaming(value)
+            | Self::PetScreenEdgeSurprises(value)
+            | Self::PetCursorInteraction(value)
+            | Self::PetRandomBehaviors(value)
+            | Self::PetSmartReactions(value)
+            | Self::PetAlwaysOnTop(value)
+            | Self::PetQuietHoursEnabled(value) => Value::Bool(*value),
+            Self::WidgetOpacity(value)
+            | Self::RelaxVolume(value)
+            | Self::PetRoamingSpeed(value)
+            | Self::PetSurpriseFrequency(value)
+            | Self::PetInteractionIntensity(value) => serde_json::json!(value),
             Self::Interval { seconds, .. } => serde_json::json!(seconds),
             Self::Retention { days, .. } => serde_json::json!(days),
             Self::IdleThresholdSecs(value) => serde_json::json!(value),
             Self::BreakIntervalMins(value)
             | Self::BreakDurationMins(value)
             | Self::SnoozeMins(value)
-            | Self::DailyTargetMins(value) => serde_json::json!(value),
+            | Self::DailyTargetMins(value)
+            | Self::PetQuietHoursStartMin(value)
+            | Self::PetQuietHoursEndMin(value) => serde_json::json!(value),
         }
     }
 }
@@ -665,7 +840,86 @@ pub fn parse_setting_update(key: SettingKey, value: &Value) -> Result<SettingUpd
             )?;
             Ok(SettingUpdate::DailyTargetMins(minutes as u16))
         }
+        SettingKey::DesktopPetEnabled => {
+            Ok(SettingUpdate::DesktopPetEnabled(expect_bool(key, value)?))
+        }
+        SettingKey::PetFreeRoaming => Ok(SettingUpdate::PetFreeRoaming(expect_bool(key, value)?)),
+        SettingKey::PetScreenEdgeSurprises => Ok(SettingUpdate::PetScreenEdgeSurprises(
+            expect_bool(key, value)?,
+        )),
+        SettingKey::PetCursorInteraction => Ok(SettingUpdate::PetCursorInteraction(expect_bool(
+            key, value,
+        )?)),
+        SettingKey::PetRandomBehaviors => {
+            Ok(SettingUpdate::PetRandomBehaviors(expect_bool(key, value)?))
+        }
+        SettingKey::PetSmartReactions => {
+            Ok(SettingUpdate::PetSmartReactions(expect_bool(key, value)?))
+        }
+        SettingKey::PetAlwaysOnTop => Ok(SettingUpdate::PetAlwaysOnTop(expect_bool(key, value)?)),
+        SettingKey::PetRoamingSpeed => Ok(SettingUpdate::PetRoamingSpeed(expect_bounded_ratio(
+            key,
+            value,
+            PET_ROAMING_SPEED_MIN,
+            PET_ROAMING_SPEED_MAX,
+            "roaming speed",
+        )?)),
+        SettingKey::PetSurpriseFrequency => {
+            Ok(SettingUpdate::PetSurpriseFrequency(expect_bounded_ratio(
+                key,
+                value,
+                PET_SURPRISE_FREQUENCY_MIN,
+                PET_SURPRISE_FREQUENCY_MAX,
+                "surprise frequency",
+            )?))
+        }
+        SettingKey::PetInteractionIntensity => Ok(SettingUpdate::PetInteractionIntensity(
+            expect_bounded_ratio(
+                key,
+                value,
+                PET_INTERACTION_INTENSITY_MIN,
+                PET_INTERACTION_INTENSITY_MAX,
+                "interaction intensity",
+            )?,
+        )),
+        SettingKey::PetQuietHoursEnabled => Ok(SettingUpdate::PetQuietHoursEnabled(expect_bool(
+            key, value,
+        )?)),
+        SettingKey::PetQuietHoursStartMin | SettingKey::PetQuietHoursEndMin => {
+            let minutes = expect_bounded_int(
+                key,
+                value,
+                0,
+                u64::from(PET_QUIET_HOURS_MAX_MIN),
+                "quiet hours minute",
+            )?;
+            if key == SettingKey::PetQuietHoursStartMin {
+                Ok(SettingUpdate::PetQuietHoursStartMin(minutes as u16))
+            } else {
+                Ok(SettingUpdate::PetQuietHoursEndMin(minutes as u16))
+            }
+        }
     }
+}
+
+fn expect_bounded_ratio(
+    key: SettingKey,
+    value: &Value,
+    min: f64,
+    max: f64,
+    label: &str,
+) -> Result<f64, SettingError> {
+    let number = value
+        .as_f64()
+        .ok_or_else(|| error(key, format!("expected a number for {label}")))?;
+    if !number.is_finite() || !(min..=max).contains(&number) {
+        return Err(error(
+            key,
+            format!("{label} must be between {min} and {max}"),
+        ));
+    }
+    // Normalize to two decimal places so persisted values stay canonical.
+    Ok((number * 100.0).round() / 100.0)
 }
 
 fn expect_bounded_int(
@@ -724,7 +978,7 @@ mod tests {
                 "duplicate storage key {storage}"
             );
         }
-        assert_eq!(SettingKey::ALL.len(), 27);
+        assert_eq!(SettingKey::ALL.len(), 40);
         assert_eq!(
             SettingKey::parse_wire("language"),
             Some(SettingKey::Language)
@@ -911,6 +1165,94 @@ mod tests {
         assert_eq!(settings.wellbeing.break_interval_secs, 45 * 60);
         assert_eq!(settings.wellbeing.break_duration_secs, 7 * 60);
         assert_eq!(settings.wellbeing.snooze_secs, 15 * 60);
+    }
+
+    #[test]
+    fn desktop_pet_defaults_are_subtle_and_settings_validate() {
+        let pet = DesktopPetConfig::default();
+        assert!(pet.enabled);
+        assert!(pet.free_roaming);
+        assert!(pet.screen_edge_surprises);
+        assert!(pet.cursor_interaction);
+        assert!(pet.random_behaviors);
+        assert!(pet.smart_reactions);
+        assert!(pet.always_on_top);
+        assert_eq!(pet.roaming_speed, 1.0);
+        assert_eq!(pet.surprise_frequency, 0.25);
+        assert_eq!(pet.interaction_intensity, 0.5);
+        assert!(!pet.quiet_hours_enabled);
+        assert_eq!(pet.quiet_hours_start_min, 22 * 60);
+        assert_eq!(pet.quiet_hours_end_min, 7 * 60);
+
+        let cases = [
+            (SettingKey::DesktopPetEnabled, json!(false)),
+            (SettingKey::PetFreeRoaming, json!(false)),
+            (SettingKey::PetScreenEdgeSurprises, json!(false)),
+            (SettingKey::PetCursorInteraction, json!(false)),
+            (SettingKey::PetRandomBehaviors, json!(false)),
+            (SettingKey::PetSmartReactions, json!(false)),
+            (SettingKey::PetAlwaysOnTop, json!(false)),
+            (SettingKey::PetQuietHoursEnabled, json!(true)),
+        ];
+        for (key, value) in cases {
+            let update = parse_setting_update(key, &value).unwrap();
+            let mut settings = AppSettings::default();
+            settings.apply(&update);
+            assert_eq!(
+                serde_json::to_value(update.to_json()).unwrap(),
+                value,
+                "{key:?} did not persist its canonical value"
+            );
+        }
+
+        assert_eq!(
+            parse_setting_update(SettingKey::PetRoamingSpeed, &json!(1.756)).unwrap(),
+            SettingUpdate::PetRoamingSpeed(1.76)
+        );
+        assert_eq!(
+            parse_setting_update(SettingKey::PetSurpriseFrequency, &json!(0.555)).unwrap(),
+            SettingUpdate::PetSurpriseFrequency(0.56)
+        );
+        assert_eq!(
+            parse_setting_update(SettingKey::PetInteractionIntensity, &json!(0)).unwrap(),
+            SettingUpdate::PetInteractionIntensity(0.0)
+        );
+        assert_eq!(
+            parse_setting_update(SettingKey::PetQuietHoursStartMin, &json!(1439)).unwrap(),
+            SettingUpdate::PetQuietHoursStartMin(1439)
+        );
+        assert_eq!(
+            parse_setting_update(SettingKey::PetQuietHoursEndMin, &json!(0)).unwrap(),
+            SettingUpdate::PetQuietHoursEndMin(0)
+        );
+
+        for (key, value) in [
+            (SettingKey::PetRoamingSpeed, json!(0.49)),
+            (SettingKey::PetRoamingSpeed, json!(2.01)),
+            (SettingKey::PetRoamingSpeed, json!("1")),
+            (SettingKey::PetSurpriseFrequency, json!(-0.01)),
+            (SettingKey::PetSurpriseFrequency, json!(1.01)),
+            (SettingKey::PetInteractionIntensity, json!(1.5)),
+            (SettingKey::PetQuietHoursStartMin, json!(1440)),
+            (SettingKey::PetQuietHoursEndMin, json!(-1)),
+            (SettingKey::PetQuietHoursStartMin, json!(12.5)),
+            (SettingKey::DesktopPetEnabled, json!(1)),
+        ] {
+            assert!(
+                parse_setting_update(key, &value).is_err(),
+                "{key:?} accepted {value}"
+            );
+        }
+
+        let mut settings = AppSettings::default();
+        settings.apply(&parse_setting_update(SettingKey::PetRoamingSpeed, &json!(1.5)).unwrap());
+        settings
+            .apply(&parse_setting_update(SettingKey::PetQuietHoursStartMin, &json!(1380)).unwrap());
+        settings
+            .apply(&parse_setting_update(SettingKey::DesktopPetEnabled, &json!(false)).unwrap());
+        assert_eq!(settings.desktop_pet.roaming_speed, 1.5);
+        assert_eq!(settings.desktop_pet.quiet_hours_start_min, 1380);
+        assert!(!settings.desktop_pet.enabled);
     }
 
     #[test]

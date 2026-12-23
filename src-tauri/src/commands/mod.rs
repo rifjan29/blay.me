@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod bootstrap;
+pub mod companion;
 pub mod data;
 pub mod health;
 pub mod notification;

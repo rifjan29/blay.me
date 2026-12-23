@@ -1,7 +1,10 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isTauriRuntime } from "./commands";
 import type {
+  CompanionAlertEvent,
+  CompanionStateDto,
   HealthEvaluationDto,
+  PetCursorEvent,
   SettingsDto,
   TelemetryUpdateDto,
   ThemeSelectionDto,
@@ -70,4 +73,22 @@ export function listenHealthUpdate(
   handler: (health: HealthEvaluationDto) => void,
 ): Promise<UnlistenFn> {
   return listenTo("health:update", handler);
+}
+
+export function listenCompanionUpdate(
+  handler: (state: CompanionStateDto) => void,
+): Promise<UnlistenFn> {
+  return listenTo("companion:update", handler);
+}
+
+export function listenCompanionAlert(
+  handler: (alert: CompanionAlertEvent) => void,
+): Promise<UnlistenFn> {
+  return listenTo("companion:alert", handler);
+}
+
+export function listenPetCursor(
+  handler: (cursor: PetCursorEvent) => void,
+): Promise<UnlistenFn> {
+  return listenTo("pet:cursor", handler);
 }

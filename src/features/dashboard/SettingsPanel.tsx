@@ -7,6 +7,7 @@ import {
   LoaderCircle,
   Monitor,
   Settings2,
+  Sparkles,
   Timer,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -14,7 +15,7 @@ import { NumberSettingRow } from "../../components/ui/NumberSettingRow";
 import { useLocale } from "../../i18n/LocaleProvider";
 import { DataControls } from "./DataControls";
 import { ThemePicker } from "../settings/ThemePicker";
-import { testNotification } from "../../lib/ipc/commands";
+import { petResetPosition, testNotification } from "../../lib/ipc/commands";
 import { errorMessage } from "../../lib/ipc/errors";
 import type {
   CapabilityDto,
@@ -89,6 +90,51 @@ const RETENTION_ROWS: Array<{
   { id: "retention-activity", key: "retentionActivityDays", copyKey: "activity", field: "activityDays" },
 ];
 
+type PetToggleCopyKey =
+  | "petEnabled"
+  | "petFreeRoaming"
+  | "petSurprises"
+  | "petCursor"
+  | "petRandom"
+  | "petSmart"
+  | "petAlwaysOnTop";
+
+const PET_TOGGLES: Array<{
+  id: string;
+  key: SettingKey;
+  field: keyof SettingsDto["desktopPet"];
+  copyKey: PetToggleCopyKey;
+}> = [
+  { id: "pet-enabled", key: "desktopPetEnabled", field: "enabled", copyKey: "petEnabled" },
+  { id: "pet-roaming", key: "petFreeRoaming", field: "freeRoaming", copyKey: "petFreeRoaming" },
+  { id: "pet-surprises", key: "petScreenEdgeSurprises", field: "screenEdgeSurprises", copyKey: "petSurprises" },
+  { id: "pet-cursor", key: "petCursorInteraction", field: "cursorInteraction", copyKey: "petCursor" },
+  { id: "pet-random", key: "petRandomBehaviors", field: "randomBehaviors", copyKey: "petRandom" },
+  { id: "pet-smart", key: "petSmartReactions", field: "smartReactions", copyKey: "petSmart" },
+  { id: "pet-on-top", key: "petAlwaysOnTop", field: "alwaysOnTop", copyKey: "petAlwaysOnTop" },
+];
+
+const PET_SPEED_MIN = 0.5;
+const PET_SPEED_MAX = 2;
+const PET_LEVEL_MIN = 0;
+const PET_LEVEL_MAX = 1;
+
+function minutesToTimeValue(minutes: number): string {
+  const clamped = Math.max(0, Math.min(1439, Math.round(minutes)));
+  const hours = Math.floor(clamped / 60);
+  const mins = clamped % 60;
+  return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}`;
+}
+
+function timeValueToMinutes(value: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const mins = Number(match[2]);
+  if (hours < 0 || hours > 23 || mins < 0 || mins > 59) return null;
+  return hours * 60 + mins;
+}
+
 export function SettingsPanel({
   settings,
   savingKey,
@@ -112,12 +158,31 @@ export function SettingsPanel({
   const [notifyStatus, setNotifyStatus] = useState<
     { kind: "ok" | "error"; message: string } | null
   >(null);
+  const [petResetBusy, setPetResetBusy] = useState(false);
+  const [petResetStatus, setPetResetStatus] = useState<
+    { kind: "ok" | "error"; message: string } | null
+  >(null);
 
   const opacityPercent = Math.round(geometry.opacity * 100);
   const width = Math.round(geometry.widthLogical);
   const notificationCapability = capabilities.find(
     (capability) => capability.id === "notifications",
   );
+
+  const pet = settings.desktopPet;
+
+  const resetPetPosition = async () => {
+    setPetResetBusy(true);
+    setPetResetStatus(null);
+    try {
+      await petResetPosition();
+      setPetResetStatus({ kind: "ok", message: s.petResetDone });
+    } catch (cause) {
+      setPetResetStatus({ kind: "error", message: errorMessage(cause) });
+    } finally {
+      setPetResetBusy(false);
+    }
+  };
 
   const sendTestNotification = async (event: FormEvent) => {
     event.preventDefault();
@@ -315,6 +380,248 @@ export function SettingsPanel({
           >
             {geometry.alwaysOnTop ? s.onLabel : s.offLabel}
           </button>
+        </div>
+      </section>
+
+      <section aria-labelledby="pet-settings-heading" className="blay-card p-4 sm:p-5">
+        <div className="flex items-center gap-2">
+          <Sparkles aria-hidden="true" size={16} className="text-[var(--accent)]" />
+          <h2
+            id="pet-settings-heading"
+            className="text-[15px] font-semibold text-[var(--text-primary)]"
+          >
+            {s.petHeading}
+          </h2>
+        </div>
+        <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+          {s.petDesc}
+        </p>
+
+        <div className="mt-3 space-y-2.5">
+          {PET_TOGGLES.map((toggle) => {
+            const enabled = Boolean(pet[toggle.field]);
+            const title = s[`${toggle.copyKey}Title`];
+            const desc = s[`${toggle.copyKey}Desc`];
+            return (
+              <div
+                key={toggle.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] bg-[var(--surface-track)] px-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="text-[12px] font-semibold text-[var(--text-primary)]">
+                    {title}
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">{desc}</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={enabled}
+                  aria-label={title}
+                  disabled={savingKey === toggle.key}
+                  onClick={() => void applySetting(toggle.key, !enabled)}
+                  className={[
+                    "inline-flex min-h-7 items-center rounded-[var(--radius-badge)] border px-3 text-[11px] font-semibold",
+                    enabled
+                      ? "border-[var(--accent-border)] bg-[var(--accent)] text-[var(--accent-text)]"
+                      : "border-[var(--border-strong-color)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]",
+                  ].join(" ")}
+                >
+                  {enabled ? s.onLabel : s.offLabel}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+          <label className="block rounded-[var(--radius-card)] bg-[var(--surface-track)] px-3 py-2.5">
+            <span className="flex items-center justify-between gap-2 text-[12px] font-semibold text-[var(--text-primary)]">
+              {s.petRoamingSpeedLabel}
+              <span className="font-normal tabular-nums text-[var(--text-secondary)]">
+                {pet.roamingSpeed.toFixed(2)}×
+              </span>
+            </span>
+            <input
+              type="range"
+              min={PET_SPEED_MIN}
+              max={PET_SPEED_MAX}
+              step={0.05}
+              value={pet.roamingSpeed}
+              aria-label={s.petRoamingSpeedLabel}
+              disabled={savingKey === "petRoamingSpeed"}
+              onChange={(event) =>
+                void applySetting(
+                  "petRoamingSpeed",
+                  Math.round(Number(event.target.value) * 100) / 100,
+                )
+              }
+              className="mt-2 w-full accent-[var(--accent)]"
+            />
+            <span className="mt-1 block text-[11px] text-[var(--text-muted)]">
+              {s.petRoamingSpeedHint(PET_SPEED_MIN, PET_SPEED_MAX)}
+            </span>
+          </label>
+
+          <label className="block rounded-[var(--radius-card)] bg-[var(--surface-track)] px-3 py-2.5">
+            <span className="flex items-center justify-between gap-2 text-[12px] font-semibold text-[var(--text-primary)]">
+              {s.petSurpriseFrequencyLabel}
+              <span className="font-normal tabular-nums text-[var(--text-secondary)]">
+                {Math.round(pet.surpriseFrequency * 100)}%
+              </span>
+            </span>
+            <input
+              type="range"
+              min={PET_LEVEL_MIN}
+              max={PET_LEVEL_MAX}
+              step={0.05}
+              value={pet.surpriseFrequency}
+              aria-label={s.petSurpriseFrequencyLabel}
+              disabled={savingKey === "petSurpriseFrequency"}
+              onChange={(event) =>
+                void applySetting(
+                  "petSurpriseFrequency",
+                  Math.round(Number(event.target.value) * 100) / 100,
+                )
+              }
+              className="mt-2 w-full accent-[var(--accent)]"
+            />
+            <span className="mt-1 block text-[11px] text-[var(--text-muted)]">
+              {s.petSurpriseFrequencyHint}
+            </span>
+          </label>
+
+          <label className="block rounded-[var(--radius-card)] bg-[var(--surface-track)] px-3 py-2.5">
+            <span className="flex items-center justify-between gap-2 text-[12px] font-semibold text-[var(--text-primary)]">
+              {s.petInteractionIntensityLabel}
+              <span className="font-normal tabular-nums text-[var(--text-secondary)]">
+                {Math.round(pet.interactionIntensity * 100)}%
+              </span>
+            </span>
+            <input
+              type="range"
+              min={PET_LEVEL_MIN}
+              max={PET_LEVEL_MAX}
+              step={0.05}
+              value={pet.interactionIntensity}
+              aria-label={s.petInteractionIntensityLabel}
+              disabled={savingKey === "petInteractionIntensity"}
+              onChange={(event) =>
+                void applySetting(
+                  "petInteractionIntensity",
+                  Math.round(Number(event.target.value) * 100) / 100,
+                )
+              }
+              className="mt-2 w-full accent-[var(--accent)]"
+            />
+            <span className="mt-1 block text-[11px] text-[var(--text-muted)]">
+              {s.petInteractionIntensityHint}
+            </span>
+          </label>
+        </div>
+
+        <div className="mt-3 rounded-[var(--radius-card)] bg-[var(--surface-track)] px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[12px] font-semibold text-[var(--text-primary)]">
+                {s.petQuietHoursTitle}
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {s.petQuietHoursDesc}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={pet.quietHoursEnabled}
+              aria-label={s.petQuietHoursTitle}
+              disabled={savingKey === "petQuietHoursEnabled"}
+              onClick={() =>
+                void applySetting(
+                  "petQuietHoursEnabled",
+                  !pet.quietHoursEnabled,
+                )
+              }
+              className={[
+                "inline-flex min-h-7 items-center rounded-[var(--radius-badge)] border px-3 text-[11px] font-semibold",
+                pet.quietHoursEnabled
+                  ? "border-[var(--accent-border)] bg-[var(--accent)] text-[var(--accent-text)]"
+                  : "border-[var(--border-strong-color)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]",
+              ].join(" ")}
+            >
+              {pet.quietHoursEnabled ? s.onLabel : s.offLabel}
+            </button>
+          </div>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <label className="text-[11px] text-[var(--text-secondary)]">
+              {s.petQuietStartLabel}
+              <input
+                type="time"
+                value={minutesToTimeValue(pet.quietHoursStartMin)}
+                aria-label={s.petQuietStartLabel}
+                disabled={savingKey === "petQuietHoursStartMin"}
+                onChange={(event) => {
+                  const minutes = timeValueToMinutes(event.target.value);
+                  if (minutes !== null) {
+                    void applySetting("petQuietHoursStartMin", minutes);
+                  }
+                }}
+                className="blay-input mt-1 w-full"
+              />
+            </label>
+            <label className="text-[11px] text-[var(--text-secondary)]">
+              {s.petQuietEndLabel}
+              <input
+                type="time"
+                value={minutesToTimeValue(pet.quietHoursEndMin)}
+                aria-label={s.petQuietEndLabel}
+                disabled={savingKey === "petQuietHoursEndMin"}
+                onChange={(event) => {
+                  const minutes = timeValueToMinutes(event.target.value);
+                  if (minutes !== null) {
+                    void applySetting("petQuietHoursEndMin", minutes);
+                  }
+                }}
+                className="blay-input mt-1 w-full"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] bg-[var(--surface-track)] px-3 py-2.5">
+          <div className="min-w-0">
+            <div className="text-[12px] font-semibold text-[var(--text-primary)]">
+              {s.petResetTitle}
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              {s.petResetDesc}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void resetPetPosition()}
+              disabled={petResetBusy}
+              className="blay-button"
+            >
+              {petResetBusy ? (
+                <LoaderCircle aria-hidden="true" size={13} className="animate-spin" />
+              ) : null}
+              {s.petResetBtn}
+            </button>
+            {petResetStatus ? (
+              <span
+                role={petResetStatus.kind === "error" ? "alert" : "status"}
+                className={
+                  petResetStatus.kind === "error"
+                    ? "text-[11px] text-[var(--danger)]"
+                    : "text-[11px] text-[var(--accent)]"
+                }
+              >
+                {petResetStatus.message}
+              </span>
+            ) : null}
+          </div>
         </div>
       </section>
 

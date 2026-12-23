@@ -188,6 +188,11 @@ pub enum NotificationKind {
     Storage,
     Battery,
     System,
+    Weather,
+    Prayer,
+    Reminder,
+    Developer,
+    Focus,
 }
 
 impl NotificationKind {
@@ -198,6 +203,11 @@ impl NotificationKind {
             Self::Storage => "storage",
             Self::Battery => "battery",
             Self::System => "system",
+            Self::Weather => "weather",
+            Self::Prayer => "prayer",
+            Self::Reminder => "reminder",
+            Self::Developer => "developer",
+            Self::Focus => "focus",
         }
     }
 }

@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   fetchTelemetry: vi.fn(),
   windowCommand: vi.fn(),
   widgetSetGeometry: vi.fn(),
+  widgetSetExpanded: vi.fn(),
   focusStart: vi.fn(),
   focusStop: vi.fn(),
   listenTelemetryUpdate: vi.fn(),
@@ -23,21 +24,29 @@ const mocks = vi.hoisted(() => ({
   listenWellbeingUpdate: vi.fn(),
 }));
 
-vi.mock("../lib/ipc/commands", () => ({
-  isTauriRuntime: () => true,
-  fetchTelemetry: mocks.fetchTelemetry,
-  fetchVoiceClip: vi.fn().mockResolvedValue(new ArrayBuffer(32)),
-  windowCommand: mocks.windowCommand,
-  widgetSetGeometry: mocks.widgetSetGeometry,
-  focusStart: mocks.focusStart,
-  focusStop: mocks.focusStop,
-}));
+vi.mock("../lib/ipc/commands", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/ipc/commands")>();
+  return {
+    ...actual,
+    isTauriRuntime: () => true,
+    fetchTelemetry: mocks.fetchTelemetry,
+    fetchVoiceClip: vi.fn().mockResolvedValue(new ArrayBuffer(32)),
+    fetchCompanionState: vi.fn().mockRejectedValue(new Error("test-no-companion")),
+    windowCommand: mocks.windowCommand,
+    widgetSetGeometry: mocks.widgetSetGeometry,
+    widgetSetExpanded: mocks.widgetSetExpanded,
+    focusStart: mocks.focusStart,
+    focusStop: mocks.focusStop,
+  };
+});
 
 vi.mock("../lib/ipc/events", () => ({
   listenTelemetryUpdate: mocks.listenTelemetryUpdate,
   listenWindowState: mocks.listenWindowState,
   listenSettingsChanged: mocks.listenSettingsChanged,
   listenWellbeingUpdate: mocks.listenWellbeingUpdate,
+  listenCompanionUpdate: vi.fn().mockResolvedValue(() => {}),
+  listenCompanionAlert: vi.fn().mockResolvedValue(() => {}),
 }));
 
 describe("WidgetApp", () => {
@@ -54,6 +63,7 @@ describe("WidgetApp", () => {
     mocks.fetchTelemetry.mockResolvedValue(SAMPLE_TELEMETRY);
     mocks.windowCommand.mockResolvedValue(undefined);
     mocks.widgetSetGeometry.mockResolvedValue(DEFAULT_GEOMETRY);
+    mocks.widgetSetExpanded.mockResolvedValue(true);
     mocks.focusStart.mockResolvedValue({
       ...DEFAULT_WELLBEING,
       focus: { active: true, startedAt: 1766230000, activeSeconds: 0 },
@@ -450,7 +460,12 @@ describe("WidgetApp", () => {
       expect(mocks.windowCommand).toHaveBeenCalledWith("open_dashboard");
     });
 
+    // Santai Mode stays on the normal desktop (never launches fullscreen Relax)
     fireEvent.click(screen.getByRole("button", { name: "Mode Santai" }));
+    expect(mocks.windowCommand).not.toHaveBeenCalledWith("open_relax");
+
+    // Break Sanctuary (Rehat) opens Relax window explicitly on demand
+    fireEvent.click(screen.getByRole("button", { name: "Buka Ruang Rehat" }));
     await waitFor(() => {
       expect(mocks.windowCommand).toHaveBeenCalledWith("open_relax");
     });
@@ -552,6 +567,9 @@ describe("WidgetApp", () => {
     expect(screen.getByTestId("widget-verdict-line")).toHaveTextContent(
       /Satu bug kelar/,
     );
+    // Clicking the mascot opens the side-by-side Companion Panel without opening the dashboard
+    expect(screen.getByTestId("companion-panel")).toBeInTheDocument();
+    expect(mocks.widgetSetExpanded).toHaveBeenCalledWith(true);
     expect(mocks.windowCommand).not.toHaveBeenCalledWith("open_dashboard");
   });
 

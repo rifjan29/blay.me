@@ -8,6 +8,9 @@ members = [
   "crates/blay-monitoring",
   "crates/blay-wellbeing",
   "crates/blay-recommendations",
+  "crates/blay-prayer",
+  "crates/blay-weather",
+  "crates/blay-dev",
 ]
 
 [workspace.package]
